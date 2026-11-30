@@ -110,6 +110,48 @@ Unit testai:
 
 ---
 
+## 🤖 CI / APK buildai (GitHub Actions)
+
+`.github/workflows/android.yml` po kiekvieno push'o ir PR:
+1. paleidžia eilės logikos testus (`:core:test`),
+2. sukompiliuoja `vidurys-debug.apk` ir `vidurys.apk` (release),
+3. įkelia juos kaip **artifact'ą** (Actions → buildas → *Artifacts*).
+
+Release su APK telefonams:
+```bash
+git tag v0.1.0
+```
+```bash
+git push origin v0.1.0
+```
+→ atsiras **Releases** puslapyje; vaikai parsisiunčia `vidurys.apk` ir įsidiegia
+(Android paklaus leidimo „diegti iš nežinomų šaltinių“).
+
+### Secret'ai (Settings → Secrets and variables → Actions)
+
+| Secret | Būtinas? | Kas tai |
+|---|---|---|
+| `GOOGLE_SERVICES_JSON` | **taip**, kad veiktų Firebase | `google-services.json` turinys (tiesiog JSON arba base64) |
+| `ANDROID_KEYSTORE_BASE64` | rekomenduojama | release keystore, base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | su keystore | keystore slaptažodis |
+| `ANDROID_KEY_ALIAS` | su keystore | rakto alias |
+| `ANDROID_KEY_PASSWORD` | su keystore | rakto slaptažodis |
+
+Be `GOOGLE_SERVICES_JSON` buildas vis tiek praeina (su placeholder konfigu), bet prisijungimas neveiks.
+Be keystore release APK pasirašomas CI **debug** raktu, kuris kiekviename builde skiriasi – tada nauja versija
+neįsidiegs ant senos (teks pirma ištrinti app'ą; duomenys serveryje liks).
+Todėl verta vieną kartą susikurti savo raktą:
+
+```bash
+keytool -genkeypair -v -keystore vidurys-release.jks -alias vidurys -keyalg RSA -keysize 2048 -validity 10000
+```
+```bash
+base64 -w0 vidurys-release.jks
+```
+Išvestį įdėk į `ANDROID_KEYSTORE_BASE64`. `.jks` failą saugok – jį pametus, atnaujinimų pasirašyti nebegalėsi.
+
+---
+
 ## 🛡️ Admin galimybės
 - Kvietimo kodas vaikams
 - Režimas 🔁 / ⏱️ ir tolerancija
