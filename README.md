@@ -91,6 +91,8 @@ Suminis laikas laikomas `members.totalSeconds` (atnaujinamas transakcijoje), ist
 
 ## 🚀 Paleidimas
 
+> 📖 Detalios instrukcijos žingsnis po žingsnio ir dažniausių klaidų sprendimai: **[docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)**.
+
 1. Sukurk Firebase projektą → [console.firebase.google.com](https://console.firebase.google.com).
 2. Pridėk Android app su package `lt.vidurys.app`, atsisiųsk `google-services.json` → įdėk į `app/`.
 3. Įjunk **Authentication → Email/Password** ir **Firestore Database**.
@@ -131,7 +133,7 @@ git push origin v0.1.0
 
 | Secret | Būtinas? | Kas tai |
 |---|---|---|
-| `GOOGLE_SERVICES_JSON` | **taip**, kad veiktų Firebase | `google-services.json` turinys (tiesiog JSON arba base64) |
+| `GOOGLE_SERVICES_JSON` | **taip**, kad veiktų Firebase | `google-services.json` turinys (tiesiog JSON arba base64) – [kaip gauti](docs/FIREBASE_SETUP.md) |
 | `ANDROID_KEYSTORE_BASE64` | rekomenduojama | release keystore, base64 |
 | `ANDROID_KEYSTORE_PASSWORD` | su keystore | keystore slaptažodis |
 | `ANDROID_KEY_ALIAS` | su keystore | rakto alias |
