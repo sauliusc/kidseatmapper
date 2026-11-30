@@ -8,3 +8,5 @@ captures/
 # Firebase konfigas – kiekvienas pasidaro savo (žr. README)
 app/google-services.json
 firebase/functions/node_modules/
+*.jks
+*.keystore
