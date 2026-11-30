@@ -1,0 +1,313 @@
+package lt.vidurys.app.data
+
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.firestore
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import lt.vidurys.core.QueueMode
+import java.util.Date
+
+/** Visas darbas su Firebase vienoje vietoje. */
+object ViduryRepository {
+
+    /** Trumpiausias sėdėjimas, kuris įskaitomas (apsauga nuo atsitiktinių paspaudimų). */
+    const val MIN_SESSION_SECONDS = 60L
+
+    private val auth get() = Firebase.auth
+    private val db get() = Firebase.firestore
+
+    val currentUid: String? get() = auth.currentUser?.uid
+
+    // ------------------------------------------------------------------ Auth
+
+    suspend fun signIn(email: String, password: String) {
+        auth.signInWithEmailAndPassword(email.trim(), password).await()
+    }
+
+    suspend fun signUp(email: String, password: String) {
+        auth.createUserWithEmailAndPassword(email.trim(), password).await()
+    }
+
+    fun signOut() = auth.signOut()
+
+    suspend fun myFamilyId(): String? =
+        currentUid?.let { db.collection("users").document(it).get().await().getString("familyId") }
+
+    // ------------------------------------------------------------------ Šeima
+
+    /** Admin (tėtis/mama) sukuria šeimą ir gauna kvietimo kodą vaikams. */
+    suspend fun createFamily(familyName: String, adminName: String): String {
+        val uid = requireNotNull(currentUid)
+        val code = generateCode()
+        val famRef = db.collection("families").document()
+        db.runBatch { b ->
+            b.set(
+                famRef, mapOf(
+                    "name" to familyName,
+                    "inviteCode" to code,
+                    "adminUids" to listOf(uid),
+                    "order" to emptyList<String>(),
+                    "mode" to QueueMode.ROTATION.name,
+                    "toleranceMin" to 10,
+                    "active" to null,
+                )
+            )
+            b.set(db.collection("invites").document(code), mapOf("familyId" to famRef.id))
+            b.set(famRef.collection("members").document(uid), memberMap(adminName, "🛡️", Role.ADMIN, code))
+            b.set(db.collection("users").document(uid), mapOf("familyId" to famRef.id))
+        }.await()
+        return famRef.id
+    }
+
+    /** Vaikas įveda kodą iš admino. */
+    suspend fun joinFamily(code: String, name: String, emoji: String): String {
+        val uid = requireNotNull(currentUid)
+        val normalized = code.trim().uppercase()
+        val familyId = db.collection("invites").document(normalized).get().await().getString("familyId")
+            ?: error("Kodas negalioja, bro 🤨")
+        val famRef = db.collection("families").document(familyId)
+        db.runBatch { b ->
+            b.set(famRef.collection("members").document(uid), memberMap(name, emoji, Role.KID, normalized))
+            b.set(db.collection("users").document(uid), mapOf("familyId" to familyId))
+        }.await()
+        return familyId
+    }
+
+    private fun memberMap(name: String, emoji: String, role: Role, code: String) = mapOf(
+        "name" to name.trim(),
+        "emoji" to emoji,
+        "role" to role.name.lowercase(),
+        "totalSeconds" to 0L,
+        "sessions" to 0,
+        "lastSatAt" to null,
+        "joinedWithCode" to code,
+    )
+
+    private fun generateCode(): String {
+        val alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        return (1..6).map { alphabet.random() }.joinToString("")
+    }
+
+    // ------------------------------------------------------------------ Stebėjimas (realtime)
+
+    fun observeFamily(familyId: String): Flow<Family?> = callbackFlow {
+        val reg = db.collection("families").document(familyId).addSnapshotListener { snap, err ->
+            if (err != null) { close(err); return@addSnapshotListener }
+            trySend(snap?.toFamily())
+        }
+        awaitClose { reg.remove() }
+    }
+
+    fun observeMembers(familyId: String): Flow<List<Member>> = callbackFlow {
+        val reg = db.collection("families").document(familyId).collection("members")
+            .addSnapshotListener { snap, err ->
+                if (err != null) { close(err); return@addSnapshotListener }
+                trySend(snap?.documents?.mapNotNull { it.toMember() }.orEmpty())
+            }
+        awaitClose { reg.remove() }
+    }
+
+    fun observeSessions(familyId: String, limit: Long = 50): Flow<List<SeatSession>> = callbackFlow {
+        val reg = db.collection("families").document(familyId).collection("sessions")
+            .orderBy("endedAt", Query.Direction.DESCENDING)
+            .limit(limit)
+            .addSnapshotListener { snap, err ->
+                if (err != null) { close(err); return@addSnapshotListener }
+                trySend(snap?.documents?.mapNotNull { it.toSession() }.orEmpty())
+            }
+        awaitClose { reg.remove() }
+    }
+
+    // ------------------------------------------------------------------ Sėdėjimas
+
+    /** Pradėti sėdėjimą viduryje. Jei kažkas jau sėdi – klaida. */
+    suspend fun startSitting(familyId: String, uid: String, source: Source) {
+        val famRef = db.collection("families").document(familyId)
+        db.runTransaction { tx ->
+            val fam = tx.get(famRef)
+            if (fam.get("active") != null) error("Kažkas jau sėdi viduryje 👀")
+            tx.update(
+                famRef, "active", mapOf(
+                    "uid" to uid,
+                    "startedAt" to Timestamp.now(),
+                    "source" to source.name,
+                )
+            )
+        }.await()
+    }
+
+    /**
+     * Baigti sėdėjimą: įrašom sesiją, pridedam laiką prie vaiko sumos, nuimam "active".
+     * @return kiek sekundžių įskaityta (0 – jei per trumpa ir atmesta).
+     */
+    suspend fun stopSitting(familyId: String): Long {
+        val famRef = db.collection("families").document(familyId)
+        return db.runTransaction { tx ->
+            val fam = tx.get(famRef)
+            @Suppress("UNCHECKED_CAST")
+            val active = fam.get("active") as? Map<String, Any?> ?: return@runTransaction 0L
+            val uid = active["uid"] as String
+            val started = (active["startedAt"] as Timestamp).toDate()
+            val now = Timestamp.now()
+            val seconds = ((now.toDate().time - started.time) / 1000).coerceAtLeast(0)
+            val memberRef = famRef.collection("members").document(uid)
+            tx.get(memberRef) // transakcijoje visi read'ai turi būti prieš write'us
+
+            tx.update(famRef, "active", null)
+            if (seconds < MIN_SESSION_SECONDS) return@runTransaction 0L
+
+            tx.set(
+                famRef.collection("sessions").document(), mapOf(
+                    "uid" to uid,
+                    "startedAt" to Timestamp(started),
+                    "endedAt" to now,
+                    "seconds" to seconds,
+                    "source" to (active["source"] ?: Source.MANUAL.name),
+                    "note" to null,
+                )
+            )
+            tx.update(
+                memberRef, mapOf(
+                    "totalSeconds" to FieldValue.increment(seconds),
+                    "sessions" to FieldValue.increment(1),
+                    "lastSatAt" to now,
+                )
+            )
+            seconds
+        }.await()
+    }
+
+    /** Kas šiuo metu sėdi viduryje (null – niekas). */
+    suspend fun activeSitter(familyId: String): String? {
+        val fam = db.collection("families").document(familyId).get().await()
+        @Suppress("UNCHECKED_CAST")
+        return (fam.get("active") as? Map<String, Any?>)?.get("uid") as? String
+    }
+
+    /** Atšaukti einamą sėdėjimą be įskaitymo (pvz. netyčia paspaudė). */
+    suspend fun cancelSitting(familyId: String) {
+        db.collection("families").document(familyId).update("active", null).await()
+    }
+
+    // ------------------------------------------------------------------ Admin
+
+    suspend fun setMode(familyId: String, mode: QueueMode) {
+        db.collection("families").document(familyId).update("mode", mode.name).await()
+    }
+
+    suspend fun setTolerance(familyId: String, minutes: Int) {
+        db.collection("families").document(familyId).update("toleranceMin", minutes).await()
+    }
+
+    suspend fun setOrder(familyId: String, order: List<String>) {
+        db.collection("families").document(familyId).update("order", order).await()
+    }
+
+    /**
+     * Rankinis įrašas (pamiršo paspausti / bonusas / bauda).
+     * Teigiamas – prideda laiko, neigiamas – atima.
+     */
+    suspend fun addManualSession(familyId: String, uid: String, seconds: Long, note: String) {
+        val famRef = db.collection("families").document(familyId)
+        val now = Timestamp.now()
+        db.runBatch { b ->
+            b.set(
+                famRef.collection("sessions").document(), mapOf(
+                    "uid" to uid,
+                    "startedAt" to Timestamp(Date(now.toDate().time - seconds.coerceAtLeast(0) * 1000)),
+                    "endedAt" to now,
+                    "seconds" to seconds,
+                    "source" to Source.ADMIN.name,
+                    "note" to note,
+                )
+            )
+            val update = mutableMapOf<String, Any>("totalSeconds" to FieldValue.increment(seconds))
+            if (seconds > 0) {
+                update["sessions"] = FieldValue.increment(1)
+                update["lastSatAt"] = now
+            }
+            b.update(famRef.collection("members").document(uid), update)
+        }.await()
+    }
+
+    suspend fun deleteSession(familyId: String, session: SeatSession) {
+        val famRef = db.collection("families").document(familyId)
+        db.runBatch { b ->
+            b.delete(famRef.collection("sessions").document(session.id))
+            val update = mutableMapOf<String, Any>("totalSeconds" to FieldValue.increment(-session.seconds))
+            if (session.seconds > 0) update["sessions"] = FieldValue.increment(-1)
+            b.update(famRef.collection("members").document(session.uid), update)
+        }.await()
+    }
+
+    /** Naujas sezonas – visiems nuliai (sesijų istorija lieka). */
+    suspend fun resetTotals(familyId: String, kidUids: List<String>) {
+        val famRef = db.collection("families").document(familyId)
+        db.runBatch { b ->
+            kidUids.forEach {
+                b.update(
+                    famRef.collection("members").document(it),
+                    mapOf("totalSeconds" to 0L, "sessions" to 0, "lastSatAt" to null)
+                )
+            }
+        }.await()
+    }
+
+    // ------------------------------------------------------------------ Mapping
+
+    private fun DocumentSnapshot.toFamily(): Family? {
+        if (!exists()) return null
+        @Suppress("UNCHECKED_CAST")
+        val active = (get("active") as? Map<String, Any?>)?.let {
+            ActiveSession(
+                uid = it["uid"] as String,
+                startedAtMillis = (it["startedAt"] as? Timestamp)?.toDate()?.time ?: System.currentTimeMillis(),
+                source = runCatching { Source.valueOf(it["source"] as String) }.getOrDefault(Source.MANUAL),
+            )
+        }
+        @Suppress("UNCHECKED_CAST")
+        return Family(
+            id = id,
+            name = getString("name").orEmpty(),
+            inviteCode = getString("inviteCode").orEmpty(),
+            adminUids = (get("adminUids") as? List<String>).orEmpty(),
+            order = (get("order") as? List<String>).orEmpty(),
+            mode = runCatching { QueueMode.valueOf(getString("mode")!!) }.getOrDefault(QueueMode.ROTATION),
+            toleranceMin = getLong("toleranceMin")?.toInt() ?: 10,
+            active = active,
+        )
+    }
+
+    private fun DocumentSnapshot.toMember(): Member? {
+        if (!exists()) return null
+        return Member(
+            uid = id,
+            name = getString("name").orEmpty(),
+            emoji = getString("emoji") ?: "😎",
+            role = if (getString("role") == "admin") Role.ADMIN else Role.KID,
+            totalSeconds = getLong("totalSeconds") ?: 0,
+            sessions = getLong("sessions")?.toInt() ?: 0,
+            lastSatAtMillis = getTimestamp("lastSatAt")?.toDate()?.time,
+        )
+    }
+
+    private fun DocumentSnapshot.toSession(): SeatSession? {
+        if (!exists()) return null
+        return SeatSession(
+            id = id,
+            uid = getString("uid") ?: return null,
+            startedAtMillis = getTimestamp("startedAt")?.toDate()?.time ?: 0,
+            endedAtMillis = getTimestamp("endedAt")?.toDate()?.time ?: 0,
+            seconds = getLong("seconds") ?: 0,
+            source = runCatching { Source.valueOf(getString("source")!!) }.getOrDefault(Source.MANUAL),
+            note = getString("note"),
+        )
+    }
+}

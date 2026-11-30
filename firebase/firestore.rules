@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function fam(fid) { return get(/databases/$(db)/documents/families/$(fid)).data; }
+    function isMember(fid) {
+      return signedIn() && exists(/databases/$(db)/documents/families/$(fid)/members/$(request.auth.uid));
+    }
+    function isAdmin(fid) { return signedIn() && request.auth.uid in fam(fid).adminUids; }
+    // Šeimos kūrimas vyksta vienu batch'u → tikrinam būseną PO batch'o
+    function isAdminAfter(fid) {
+      return signedIn() && request.auth.uid in getAfter(/databases/$(db)/documents/families/$(fid)).data.adminUids;
+    }
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Kodą galima "get" (jei žinai), bet ne "list" – kodų neišvardinsi.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if isAdminAfter(request.resource.data.familyId);
+    }
+
+    match /families/{fid} {
+      allow read: if isMember(fid);
+      allow create: if signedIn() && request.resource.data.adminUids == [request.auth.uid];
+      // Admin keičia viską; vaikai – tik "active" lauką (start/stop sėdėjimą).
+      allow update: if isAdmin(fid) || (isMember(fid) && onlyChanges(['active']) && validActive(fid));
+
+      function validActive(fid) {
+        return request.resource.data.active == null
+          // vaikas gali pasodinti tik save
+          || request.resource.data.active.uid == request.auth.uid;
+      }
+
+      match /members/{uid} {
+        allow read: if isMember(fid);
+        // Prisijungti galima tik su galiojančiu kodu ir tik kaip "kid"
+        allow create: if signedIn() && request.auth.uid == uid && (
+          (request.resource.data.role == 'kid'
+            && get(/databases/$(db)/documents/invites/$(request.resource.data.joinedWithCode)).data.familyId == fid)
+          || (request.resource.data.role == 'admin' && isAdminAfter(fid))
+        );
+        // Statistiką atnaujina stopSitting transakcija (paleidžia bet kuris šeimos narys).
+        allow update: if isAdmin(fid) || (isMember(fid)
+          && onlyChanges(['totalSeconds', 'sessions', 'lastSatAt'])
+          && request.resource.data.totalSeconds >= resource.data.totalSeconds);
+        allow delete: if isAdmin(fid);
+      }
+
+      match /sessions/{sid} {
+        allow read: if isMember(fid);
+        allow create: if isAdmin(fid) || (isMember(fid) && request.resource.data.seconds >= 0);
+        allow update, delete: if isAdmin(fid);
+      }
+    }
+  }
+}

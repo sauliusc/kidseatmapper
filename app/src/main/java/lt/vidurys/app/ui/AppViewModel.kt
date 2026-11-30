@@ -1,0 +1,174 @@
+package lt.vidurys.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import lt.vidurys.app.data.Family
+import lt.vidurys.app.data.Member
+import lt.vidurys.app.data.Role
+import lt.vidurys.app.data.SeatSession
+import lt.vidurys.app.data.Source
+import lt.vidurys.app.data.ViduryRepository
+import lt.vidurys.core.MiddleSeatQueue
+import lt.vidurys.core.QueueEntry
+import lt.vidurys.core.QueueMode
+
+sealed interface Screen {
+    data object Loading : Screen
+    data object Login : Screen
+    data object Onboarding : Screen
+    data object Home : Screen
+}
+
+data class UiState(
+    val screen: Screen = Screen.Loading,
+    val familyId: String? = null,
+    val family: Family? = null,
+    val members: List<Member> = emptyList(),
+    val sessions: List<SeatSession> = emptyList(),
+    val nowMillis: Long = System.currentTimeMillis(),
+    val toast: String? = null,
+    val busy: Boolean = false,
+) {
+    val me: Member? get() = members.firstOrNull { it.uid == ViduryRepository.currentUid }
+    val isAdmin: Boolean get() = family?.adminUids?.contains(ViduryRepository.currentUid) == true
+    val kids: List<Member> get() = members.filter { it.role == Role.KID }
+    fun member(uid: String?) = members.firstOrNull { it.uid == uid }
+    fun kidIndex(m: Member?) = kids.indexOfFirst { it.uid == m?.uid }.coerceAtLeast(0)
+
+    /** Eilė su "gyvu" einamo sėdėjimo laiku. */
+    val queue: List<QueueEntry>
+        get() {
+            val fam = family ?: return emptyList()
+            val stats = MiddleSeatQueue.withActiveSession(
+                kids.map { it.toStats() }, fam.active?.uid, fam.active?.startedAtMillis, nowMillis
+            )
+            return MiddleSeatQueue.ranking(stats, fam.order, fam.mode, fam.toleranceMin * 60L)
+        }
+
+    /** Kieno eilė KITĄ kartą (jei kažkas dabar sėdi – jis neskaičiuojamas kaip "kitas"). */
+    val nextUp: Member?
+        get() = queue.firstOrNull { it.kid.id != family?.active?.uid }?.let { member(it.kid.id) }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppViewModel : ViewModel() {
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+    private var observeJob: Job? = null
+
+    init {
+        refreshSession()
+        // Tik-tak laikmatis UI
+        viewModelScope.launch {
+            while (true) {
+                _state.update { it.copy(nowMillis = System.currentTimeMillis()) }
+                delay(1000)
+            }
+        }
+    }
+
+    fun refreshSession() = viewModelScope.launch {
+        if (ViduryRepository.currentUid == null) {
+            _state.update { it.copy(screen = Screen.Login) }
+            return@launch
+        }
+        val fid = runCatching { ViduryRepository.myFamilyId() }.getOrNull()
+        if (fid == null) _state.update { it.copy(screen = Screen.Onboarding) } else observe(fid)
+    }
+
+    private fun observe(familyId: String) {
+        _state.update { it.copy(familyId = familyId, screen = Screen.Home) }
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            combine(
+                ViduryRepository.observeFamily(familyId),
+                ViduryRepository.observeMembers(familyId),
+                ViduryRepository.observeSessions(familyId),
+            ) { f, m, s -> Triple(f, m, s) }.collect { (f, m, s) ->
+                _state.update { it.copy(family = f, members = m, sessions = s) }
+            }
+        }
+    }
+
+    // --------------------------------------------------------------- veiksmai
+
+    private fun act(block: suspend () -> String?) = viewModelScope.launch {
+        _state.update { it.copy(busy = true) }
+        val msg = runCatching { block() }.getOrElse { it.message ?: "Kažkas sulūžo 💥" }
+        _state.update { it.copy(busy = false, toast = msg) }
+    }
+
+    fun consumeToast() = _state.update { it.copy(toast = null) }
+
+    fun signIn(email: String, pass: String) = act { ViduryRepository.signIn(email, pass); refreshSession(); null }
+    fun signUp(email: String, pass: String) = act { ViduryRepository.signUp(email, pass); refreshSession(); null }
+    fun signOut() {
+        observeJob?.cancel()
+        ViduryRepository.signOut()
+        _state.value = UiState(screen = Screen.Login)
+    }
+
+    fun createFamily(familyName: String, adminName: String) = act {
+        observe(ViduryRepository.createFamily(familyName, adminName)); "Šeima sukurta 🎉"
+    }
+
+    fun joinFamily(code: String, name: String, emoji: String) = act {
+        observe(ViduryRepository.joinFamily(code, name, emoji)); "Welcome to the squad 🤝"
+    }
+
+    /** Pradėti sėdėjimą (vaikas – save, admin – bet kurį vaiką). */
+    fun start(uid: String, source: Source = Source.MANUAL) = act {
+        ViduryRepository.startSitting(requireNotNull(_state.value.familyId), uid, source)
+        null
+    }
+
+    fun stop() = act {
+        val secs = ViduryRepository.stopSitting(requireNotNull(_state.value.familyId))
+        if (secs == 0L) Slang.tooShort else Slang.saved(secs / 60)
+    }
+
+    fun cancel() = act { ViduryRepository.cancelSitting(requireNotNull(_state.value.familyId)); "Atšaukta 🫥" }
+
+    /** NFC / deep link: jei niekas nesėdi – pradeda mane, jei sėdžiu aš – sustabdo. */
+    fun toggleFromTag(source: Source) {
+        val s = _state.value
+        val fam = s.family ?: return
+        val me = ViduryRepository.currentUid ?: return
+        when (val sitter = fam.active?.uid) {
+            null -> start(me, source)
+            me -> stop()
+            else -> _state.update { it.copy(toast = "${s.member(sitter)?.name} jau sėdi viduryje 👀") }
+        }
+    }
+
+    // --------------------------------------------------------------- admin
+
+    private val fid get() = requireNotNull(_state.value.familyId)
+
+    fun setMode(mode: QueueMode) = act { ViduryRepository.setMode(fid, mode); null }
+    fun setTolerance(min: Int) = act { ViduryRepository.setTolerance(fid, min); null }
+    fun moveInOrder(uid: String, delta: Int) = act {
+        val s = _state.value
+        val current = (s.family!!.order.filter { o -> s.kids.any { it.uid == o } } +
+            s.kids.map { it.uid }.filter { it !in s.family.order }).toMutableList()
+        val i = current.indexOf(uid)
+        val j = (i + delta).coerceIn(0, current.lastIndex)
+        if (i != j) { current.removeAt(i); current.add(j, uid) }
+        ViduryRepository.setOrder(fid, current); null
+    }
+    fun adjust(uid: String, minutes: Int, note: String) = act {
+        ViduryRepository.addManualSession(fid, uid, minutes * 60L, note); "Pakoreguota ✅"
+    }
+    fun deleteSession(session: SeatSession) = act { ViduryRepository.deleteSession(fid, session); "Ištrinta 🗑️" }
+    fun resetTotals() = act { ViduryRepository.resetTotals(fid, _state.value.kids.map { it.uid }); "Naujas sezonas 🔄" }
+}
