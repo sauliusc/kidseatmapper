@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.channels.awaitClose
@@ -258,6 +259,56 @@ object ViduryRepository {
                 )
             }
         }.await()
+    }
+
+    /**
+     * Admin išmeta vaiką: narys ištrinamas, išimamas iš sekos, o jei tuo metu sėdi viduryje –
+     * sėdėjimas atšaukiamas. Sesijų istorija lieka.
+     */
+    suspend fun removeMember(familyId: String, uid: String) {
+        val famRef = db.collection("families").document(familyId)
+        db.runTransaction { tx ->
+            val fam = tx.get(famRef)
+            @Suppress("UNCHECKED_CAST")
+            val activeUid = (fam.get("active") as? Map<String, Any?>)?.get("uid")
+            val updates = mutableMapOf<String, Any?>("order" to FieldValue.arrayRemove(uid))
+            if (activeUid == uid) updates["active"] = null
+            tx.update(famRef, updates)
+            tx.delete(famRef.collection("members").document(uid))
+        }.await()
+    }
+
+    /** Naujas kvietimo kodas; senas nebegalioja (išmestas narys su juo nebegrįš). */
+    suspend fun regenerateInviteCode(familyId: String): String {
+        val famRef = db.collection("families").document(familyId)
+        val old = famRef.get().await().getString("inviteCode")
+        val code = generateCode()
+        db.runBatch { b ->
+            b.set(db.collection("invites").document(code), mapOf("familyId" to familyId))
+            b.update(famRef, "inviteCode", code)
+            if (!old.isNullOrBlank() && old != code) b.delete(db.collection("invites").document(old))
+        }.await()
+        return code
+    }
+
+    /**
+     * Ar dar esu šeimos narys – tikrinama serveryje.
+     * @return false – nebe narys, true – narys, null – nežinoma (pvz. nėra interneto).
+     */
+    suspend fun membershipOnServer(familyId: String): Boolean? {
+        val uid = currentUid ?: return false
+        return try {
+            db.collection("families").document(familyId).collection("members").document(uid)
+                .get(com.google.firebase.firestore.Source.SERVER).await().exists()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) false else null
+        }
+    }
+
+    /** Pamiršti šeimą (po išmetimo) – kitą kartą rodomas „prisijungti prie šeimos“ ekranas. */
+    suspend fun forgetFamily() {
+        val uid = currentUid ?: return
+        db.collection("users").document(uid).set(mapOf("familyId" to null)).await()
     }
 
     // ------------------------------------------------------------------ Mapping

@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -97,10 +98,26 @@ class AppViewModel : ViewModel() {
                 ViduryRepository.observeFamily(familyId),
                 ViduryRepository.observeMembers(familyId),
                 ViduryRepository.observeSessions(familyId),
-            ) { f, m, s -> Triple(f, m, s) }.collect { (f, m, s) ->
-                _state.update { it.copy(family = f, members = m, sessions = s) }
-            }
+            ) { f, m, s -> Triple(f, m, s) }
+                // PERMISSION_DENIED ir pan. – greičiausiai mane išmetė iš šeimos
+                .catch { checkMembership(familyId) }
+                .collect { (f, m, s) ->
+                    val uid = ViduryRepository.currentUid
+                    if (f == null || (m.isNotEmpty() && m.none { it.uid == uid })) {
+                        checkMembership(familyId)
+                        return@collect
+                    }
+                    _state.update { it.copy(family = f, members = m, sessions = s) }
+                }
         }
+    }
+
+    /** Jei serveris patvirtina, kad nebesu narys – grąžinam į onboarding'ą. */
+    private suspend fun checkMembership(familyId: String) {
+        if (ViduryRepository.membershipOnServer(familyId) != false) return
+        runCatching { ViduryRepository.forgetFamily() }
+        _state.value = UiState(screen = Screen.Onboarding, toast = "Tave išmetė iš šeimos 😢 Paprašyk naujo kodo.")
+        observeJob?.cancel()
     }
 
     // --------------------------------------------------------------- veiksmai
@@ -190,5 +207,11 @@ class AppViewModel : ViewModel() {
         ViduryRepository.addManualSession(fid, uid, minutes * 60L, note); "Pakoreguota ✅"
     }
     fun deleteSession(session: SeatSession) = act { ViduryRepository.deleteSession(fid, session); "Ištrinta 🗑️" }
+    fun removeMember(uid: String) = act {
+        val name = _state.value.member(uid)?.name ?: "Narys"
+        ViduryRepository.removeMember(fid, uid)
+        "$name išmestas iš šeimos 👋"
+    }
+    fun newInviteCode() = act { "Naujas kodas: ${ViduryRepository.regenerateInviteCode(fid)} 🔑" }
     fun resetTotals() = act { ViduryRepository.resetTotals(fid, _state.value.kids.map { it.uid }); "Naujas sezonas 🔄" }
 }

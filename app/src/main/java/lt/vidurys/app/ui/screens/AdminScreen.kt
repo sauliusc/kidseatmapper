@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import lt.vidurys.app.data.Member
 import lt.vidurys.app.ui.AppViewModel
 import lt.vidurys.app.ui.UiState
 import lt.vidurys.app.ui.theme.Card
@@ -61,6 +62,8 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 fun AdminScreen(state: UiState, vm: AppViewModel) {
     val fam = state.family ?: return
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmNewCode by remember { mutableStateOf(false) }
+    var kickCandidate by remember { mutableStateOf<Member?>(null) }
     val ordered = fam.order.mapNotNull { state.member(it) }.filter { it in state.kids } +
         state.kids.filter { it.uid !in fam.order }
 
@@ -73,6 +76,18 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
             Section("Kvietimo kodas") {
                 Text(fam.inviteCode, fontSize = 40.sp, fontWeight = FontWeight.Black, color = Lime)
                 Text("Vaikai įveda šį kodą užsiregistravę.", color = Muted)
+                OutlinedButton(onClick = { confirmNewCode = true }) { Text("🔄 Naujas kodas") }
+            }
+        }
+        item {
+            Section("Šeimos nariai") {
+                if (state.kids.isEmpty()) Text("Vaikų dar nėra – duok jiems kodą 👆", color = Muted)
+                state.kids.forEach { m ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${m.emoji} ${m.name}", Modifier.weight(1f))
+                        TextButton(onClick = { kickCandidate = m }) { Text("Išmesti", color = HotPink) }
+                    }
+                }
             }
         }
         item {
@@ -122,7 +137,7 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
         items(state.sessions.take(20)) { s ->
             val m = state.member(s.uid)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${m?.emoji} ${m?.name} · ${formatHm(kotlin.math.abs(s.seconds))}${s.note?.let { " · $it" } ?: ""}", Modifier.weight(1f))
+                Text("${m?.emoji ?: "👻"} ${m?.name ?: "Buvęs narys"} · ${formatHm(kotlin.math.abs(s.seconds))}${s.note?.let { " · $it" } ?: ""}", Modifier.weight(1f))
                 IconButton(onClick = { vm.deleteSession(s) }) { Icon(Icons.Default.Delete, "Trinti", tint = HotPink) }
             }
         }
@@ -133,6 +148,33 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    kickCandidate?.let { m ->
+        AlertDialog(
+            onDismissRequest = { kickCandidate = null },
+            title = { Text("Išmesti ${m.name}? 🚪") },
+            text = {
+                Text(
+                    "${m.name} dings iš eilės ir statistikos, istorija liks. " +
+                        "Kad negalėtų grįžti su senu kodu – po to paspausk „Naujas kodas“."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.removeMember(m.uid); kickCandidate = null }) { Text("Išmesti", color = HotPink) }
+            },
+            dismissButton = { TextButton(onClick = { kickCandidate = null }) { Text("Ne") } },
+        )
+    }
+
+    if (confirmNewCode) {
+        AlertDialog(
+            onDismissRequest = { confirmNewCode = false },
+            title = { Text("Naujas kodas?") },
+            text = { Text("Senas kodas nebegalios. Jau prisijungę nariai liks šeimoje.") },
+            confirmButton = { TextButton(onClick = { confirmNewCode = false; vm.newInviteCode() }) { Text("Generuoti") } },
+            dismissButton = { TextButton(onClick = { confirmNewCode = false }) { Text("Ne") } },
+        )
     }
 
     if (confirmReset) {

@@ -328,9 +328,9 @@ fun StatsScreen(state: UiState) {
         items(state.sessions) { s ->
             val m = state.member(s.uid)
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(m?.emoji ?: "❔", fontSize = 20.sp)
+                Text(m?.emoji ?: "👻", fontSize = 20.sp)
                 Spacer(Modifier.width(8.dp))
-                Text("${m?.name} · ${fmt.format(Date(s.startedAtMillis))}", Modifier.weight(1f))
+                Text("${m?.name ?: "Buvęs narys"} · ${fmt.format(Date(s.startedAtMillis))}", Modifier.weight(1f))
                 Text(
                     (if (s.seconds < 0) "-" else "") + formatHm(kotlin.math.abs(s.seconds)) +
                         when (s.source) { Source.NFC -> " 📲"; Source.AUTO, Source.WEBHOOK -> " 🤖"; Source.ADMIN -> " 🛡️"; else -> "" },
