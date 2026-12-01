@@ -28,6 +28,7 @@ import lt.vidurys.app.ui.Screen
 import lt.vidurys.app.ui.screens.LoginScreen
 import lt.vidurys.app.ui.screens.MainScaffold
 import lt.vidurys.app.ui.screens.OnboardingScreen
+import lt.vidurys.app.ui.screens.WithMessages
 import lt.vidurys.app.ui.theme.Lime
 import lt.vidurys.app.ui.theme.Night
 import lt.vidurys.app.ui.theme.ViduryTheme
@@ -54,8 +55,12 @@ class MainActivity : ComponentActivity() {
                     Screen.Loading -> Box(Modifier.fillMaxSize().background(Night), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Lime)
                     }
-                    Screen.Login -> LoginScreen(state.busy, vm::signIn, vm::signUp)
-                    Screen.Onboarding -> OnboardingScreen(state.busy, vm::joinFamily, vm::createFamily, vm::signOut)
+                    Screen.Login -> WithMessages(state.toast, vm::consumeToast) {
+                        LoginScreen(state.busy, vm::signIn, vm::signUp)
+                    }
+                    Screen.Onboarding -> WithMessages(state.toast, vm::consumeToast) {
+                        OnboardingScreen(state.busy, vm::joinFamily, vm::createFamily, vm::signOut)
+                    }
                     Screen.Home -> MainScaffold(state, vm)
                 }
             }

@@ -1,6 +1,13 @@
 package lt.vidurys.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,29 +74,99 @@ fun Logo() {
     }
 }
 
+/** Prisijungimo ir registracijos ekranai neturi Scaffold, todėl klaidas rodom per šį apvalkalą. */
+@Composable
+fun WithMessages(message: String?, onShown: () -> Unit, content: @Composable () -> Unit) {
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(message) {
+        message?.let { snackbar.showSnackbar(it); onShown() }
+    }
+    Scaffold(containerColor = Night, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
+        Box(Modifier.padding(pad)) { content() }
+    }
+}
+
+private val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+
 @Composable
 fun LoginScreen(busy: Boolean, onLogin: (String, String) -> Unit, onRegister: (String, String) -> Unit) {
-    var email by remember { mutableStateOf("") }
+    var registering by rememberSaveable { mutableStateOf(false) }
+    var email by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var pass2 by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
+
+    val emailError = when {
+        !submitted -> null
+        email.isBlank() -> "Įvesk el. paštą"
+        !EMAIL_REGEX.matches(email.trim()) -> "Kažkas ne taip su el. paštu 🤔"
+        else -> null
+    }
+    val passError = when {
+        !submitted -> null
+        pass.length < 6 -> "Slaptažodis – bent 6 simboliai"
+        else -> null
+    }
+    val pass2Error = when {
+        !submitted || !registering -> null
+        pass2 != pass -> "Slaptažodžiai nesutampa"
+        else -> null
+    }
+
+    fun submit() {
+        submitted = true
+        val ok = email.isNotBlank() && EMAIL_REGEX.matches(email.trim()) && pass.length >= 6 &&
+            (!registering || pass2 == pass)
+        if (!ok) return
+        if (registering) onRegister(email.trim(), pass) else onLogin(email.trim(), pass)
+    }
+
     Column(
-        Modifier.fillMaxSize().background(Night).padding(24.dp),
+        Modifier.fillMaxSize().background(Night).verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Logo()
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (registering) "Nauja paskyra ✨" else "Prisijunk 👋",
+            style = MaterialTheme.typography.headlineMedium,
+        )
         OutlinedTextField(
             email, { email = it }, label = { Text("El. paštas") }, singleLine = true,
+            isError = emailError != null, supportingText = emailError?.let { { Text(it) } },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             pass, { pass = it }, label = { Text("Slaptažodis (min 6)") }, singleLine = true,
+            isError = passError != null, supportingText = passError?.let { { Text(it) } },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
         )
-        BigButton("LET'S GO 🚀", enabled = !busy && email.isNotBlank() && pass.length >= 6) { onLogin(email, pass) }
-        TextButton(onClick = { onRegister(email, pass) }, enabled = !busy && email.isNotBlank() && pass.length >= 6) {
-            Text("Neturiu paskyros – registruotis", color = HotPink)
+        if (registering) {
+            OutlinedTextField(
+                pass2, { pass2 = it }, label = { Text("Pakartok slaptažodį") }, singleLine = true,
+                isError = pass2Error != null, supportingText = pass2Error?.let { { Text(it) } },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        BigButton(
+            when {
+                busy -> "SEKUNDĖLĘ… ⏳"
+                registering -> "SUSIKURTI PASKYRĄ 🚀"
+                else -> "LET'S GO 🚀"
+            },
+            enabled = !busy,
+        ) { submit() }
+        TextButton(
+            onClick = { registering = !registering; submitted = false; pass2 = "" },
+            enabled = !busy,
+        ) {
+            Text(
+                if (registering) "Jau turiu paskyrą – prisijungti" else "Neturiu paskyros – registruotis",
+                color = HotPink,
+            )
         }
     }
 }
