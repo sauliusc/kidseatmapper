@@ -10,3 +10,5 @@ app/google-services.json
 firebase/functions/node_modules/
 *.jks
 *.keystore
+node_modules/
+*-debug.log

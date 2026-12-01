@@ -157,7 +157,8 @@ object ViduryRepository {
             tx.update(
                 famRef, "active", mapOf(
                     "uid" to uid,
-                    "startedAt" to Timestamp.now(),
+                    // Serverio laikas – taisyklės tikrina, kad pradžia būtų „dabar“ (anti-cheat)
+                    "startedAt" to FieldValue.serverTimestamp(),
                     "source" to source.name,
                 )
             )
