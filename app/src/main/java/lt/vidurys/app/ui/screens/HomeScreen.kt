@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -133,6 +135,7 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
     val next = state.nextUp
     val myTurn = next?.uid == me?.uid
     var confirmNotMyTurn by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -140,8 +143,15 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
     ) {
         item {
             Spacer(Modifier.height(12.dp))
-            Text(fam.name.uppercase(), color = Muted, fontWeight = FontWeight.Bold)
-            Text("Yo, ${me?.name ?: "bro"} ${me?.emoji ?: ""}", style = MaterialTheme.typography.headlineMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(fam.name.uppercase(), color = Muted, fontWeight = FontWeight.Bold)
+                    Text("Yo, ${me?.name ?: "bro"} ${me?.emoji ?: ""}", style = MaterialTheme.typography.headlineMedium)
+                }
+                IconButton(onClick = { confirmLogout = true }) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Atsijungti", tint = Muted)
+                }
+            }
         }
 
         // --- Didžioji kortelė: kas sėdi / kieno eilė
@@ -215,6 +225,16 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("Atsijungti? 👋") },
+            text = { Text("Vėl prisijungsi su tuo pačiu el. paštu ir slaptažodžiu – statistika niekur nedings.") },
+            confirmButton = { TextButton(onClick = { confirmLogout = false; vm.signOut() }) { Text("Atsijungti", color = HotPink) } },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Likti") } },
+        )
     }
 
     if (confirmNotMyTurn && me != null) {
