@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
                         CircularProgressIndicator(color = Lime)
                     }
                     Screen.Login -> WithMessages(state.toast, vm::consumeToast) {
-                        LoginScreen(state.busy, vm::signIn, vm::signUp)
+                        LoginScreen(state.busy, vm::signIn, vm::signUp, vm::sendPasswordReset)
                     }
                     Screen.Onboarding -> WithMessages(state.toast, vm::consumeToast) {
                         OnboardingScreen(state.busy, vm::joinFamily, vm::createFamily, vm::signOut)

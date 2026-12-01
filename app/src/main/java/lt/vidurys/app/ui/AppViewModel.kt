@@ -149,6 +149,10 @@ class AppViewModel : ViewModel() {
 
     fun signIn(email: String, pass: String) = act { ViduryRepository.signIn(email, pass); refreshSession(); null }
     fun signUp(email: String, pass: String) = act { ViduryRepository.signUp(email, pass); refreshSession(); null }
+    fun sendPasswordReset(email: String) = act {
+        ViduryRepository.sendPasswordReset(email)
+        "Jei tokia paskyra yra – laiškas išsiųstas į ${email.trim()} 📧 Patikrink ir Spam."
+    }
     fun signOut() {
         observeJob?.cancel()
         ViduryRepository.signOut()
