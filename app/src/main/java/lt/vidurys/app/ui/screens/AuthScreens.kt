@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -89,7 +90,13 @@ fun WithMessages(message: String?, onShown: () -> Unit, content: @Composable () 
 private val EMAIL_REGEX = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
 @Composable
-fun LoginScreen(busy: Boolean, onLogin: (String, String) -> Unit, onRegister: (String, String) -> Unit) {
+fun LoginScreen(
+    busy: Boolean,
+    onLogin: (String, String) -> Unit,
+    onRegister: (String, String) -> Unit,
+    onResetPassword: (String) -> Unit,
+) {
+    var showReset by remember { mutableStateOf(false) }
     var registering by rememberSaveable { mutableStateOf(false) }
     var email by rememberSaveable { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -159,6 +166,11 @@ fun LoginScreen(busy: Boolean, onLogin: (String, String) -> Unit, onRegister: (S
             },
             enabled = !busy,
         ) { submit() }
+        if (!registering) {
+            TextButton(onClick = { showReset = true }, enabled = !busy) {
+                Text("Pamiršau slaptažodį 🤦", color = Muted)
+            }
+        }
         TextButton(
             onClick = { registering = !registering; submitted = false; pass2 = "" },
             enabled = !busy,
@@ -169,6 +181,47 @@ fun LoginScreen(busy: Boolean, onLogin: (String, String) -> Unit, onRegister: (S
             )
         }
     }
+
+    if (showReset) {
+        ResetPasswordDialog(
+            initialEmail = email,
+            onSend = { showReset = false; onResetPassword(it) },
+            onDismiss = { showReset = false },
+        )
+    }
+}
+
+@Composable
+fun ResetPasswordDialog(initialEmail: String, onSend: (String) -> Unit, onDismiss: () -> Unit) {
+    var email by remember { mutableStateOf(initialEmail) }
+    var submitted by remember { mutableStateOf(false) }
+    val error = when {
+        !submitted -> null
+        !EMAIL_REGEX.matches(email.trim()) -> "Įvesk teisingą el. paštą"
+        else -> null
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pamiršai slaptažodį? 🔑") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Atsiųsim laišką su nuoroda naujam slaptažodžiui.", color = Muted)
+                OutlinedTextField(
+                    email, { email = it }, label = { Text("El. paštas") }, singleLine = true,
+                    isError = error != null, supportingText = error?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                submitted = true
+                if (EMAIL_REGEX.matches(email.trim())) onSend(email.trim())
+            }) { Text("Siųsti 📧") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Atšaukti") } },
+    )
 }
 
 private val emojis = listOf("😎", "🦖", "🐸", "👽", "🤡", "🦄", "🐼", "🔥", "🎮", "⚽", "🎧", "🍕")

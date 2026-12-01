@@ -38,6 +38,12 @@ object ViduryRepository {
 
     fun signOut() = auth.signOut()
 
+    /** Slaptažodžio atkūrimo laiškas (lietuviškai). Firebase neatskleidžia, ar paskyra egzistuoja. */
+    suspend fun sendPasswordReset(email: String) {
+        auth.setLanguageCode("lt")
+        auth.sendPasswordResetEmail(email.trim()).await()
+    }
+
     suspend fun myFamilyId(): String? =
         currentUid?.let { db.collection("users").document(it).get().await().getString("familyId") }
 
