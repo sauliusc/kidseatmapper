@@ -21,14 +21,14 @@ jobs:
       contents: write   # Release kūrimui pagal v* tag'ą
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       # --- Firebase konfigas -------------------------------------------------------------
       # Secret GOOGLE_SERVICES_JSON = google-services.json turinys (base64 arba tiesiog JSON).
@@ -77,7 +77,7 @@ jobs:
 
       - name: Testų ataskaita
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: core/build/reports/tests/
@@ -89,7 +89,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk out/vidurys-debug.apk
           cp app/build/outputs/apk/release/app-release.apk out/vidurys.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vidurys-apk-${{ github.run_number }}
           path: out/*.apk
@@ -97,7 +97,7 @@ jobs:
       # git tag v0.1.0 && git push origin v0.1.0  →  GitHub Release su APK
       - name: GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: out/vidurys.apk
           generate_release_notes: true
