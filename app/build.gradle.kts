@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "lt.vidurys.app"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "lt.vidurys.app"
