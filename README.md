@@ -160,7 +160,8 @@ Išvestį įdėk į `ANDROID_KEYSTORE_BASE64`. `.jks` failą saugok – jį pame
 - Režimas 🔁 / ⏱️ ir tolerancija
 - Sekos keitimas (tie-break)
 - Korekcijos: −15 min / +15 min / +1 h (pamiršo paspausti, bonusas, bauda 😈)
-- Sesijų trynimas (suma perskaičiuojama)
+- Įrašų pridėjimas rankiniu būdu ir redagavimas: vaikas, data, laikas, trukmė, pastaba (suma perskaičiuojama)
+- Įrašų trynimas (suma perskaičiuojama)
 - „Naujas sezonas“ – visų sumų nunulinimas
 - Gali pradėti / sustabdyti sėdėjimą už bet kurį vaiką
 
