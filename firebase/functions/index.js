@@ -14,10 +14,11 @@
  */
 const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
-const admin = require("firebase-admin");
+const { initializeApp } = require("firebase-admin/app");
+const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 
-admin.initializeApp();
-const db = admin.firestore();
+initializeApp();
+const db = getFirestore();
 const WEBHOOK_TOKEN = defineSecret("WEBHOOK_TOKEN");
 const MIN_SESSION_SECONDS = 60;
 
@@ -66,13 +67,13 @@ exports.trip = onRequest({ secrets: [WEBHOOK_TOKEN], region: "europe-west1" }, a
         }));
         const uid = nextUp(kids, f.order || [], f.mode || "ROTATION", (f.toleranceMin ?? 10) * 60);
         if (!uid) return { status: "no-kids" };
-        tx.update(famRef, { active: { uid, startedAt: admin.firestore.Timestamp.now(), source: "WEBHOOK" } });
+        tx.update(famRef, { active: { uid, startedAt: Timestamp.now(), source: "WEBHOOK" } });
         return { status: "started", uid };
       }
 
       // stop
       if (!f.active) return { status: "nothing-active" };
-      const now = admin.firestore.Timestamp.now();
+      const now = Timestamp.now();
       const seconds = Math.max(0, Math.floor((now.toMillis() - f.active.startedAt.toMillis()) / 1000));
       tx.update(famRef, { active: null });
       if (seconds < MIN_SESSION_SECONDS) return { status: "too-short", seconds };
@@ -81,8 +82,8 @@ exports.trip = onRequest({ secrets: [WEBHOOK_TOKEN], region: "europe-west1" }, a
         seconds, source: f.active.source || "WEBHOOK", note: null,
       });
       tx.update(famRef.collection("members").doc(f.active.uid), {
-        totalSeconds: admin.firestore.FieldValue.increment(seconds),
-        sessions: admin.firestore.FieldValue.increment(1),
+        totalSeconds: FieldValue.increment(seconds),
+        sessions: FieldValue.increment(1),
         lastSatAt: now,
       });
       return { status: "stopped", uid: f.active.uid, seconds };

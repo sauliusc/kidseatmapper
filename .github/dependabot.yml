@@ -1,0 +1,31 @@
+# Dependabot kasdien tikrina naujas versijas ir atidaro PR.
+# Kiekviena ekosistema – vienas sugrupuotas PR, kad suderinamos versijos (pvz. AGP + Kotlin + Gradle)
+# būtų atnaujinamos kartu. Žalią CI turintys PR sujungiami automatiškai (dependabot-auto-merge.yml).
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: daily
+    groups:
+      gradle:
+        patterns: ["*"]
+    labels: ["dependencies"]
+
+  - package-ecosystem: npm
+    directory: "/firebase/functions"
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+    labels: ["dependencies"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: ["dependencies"]
