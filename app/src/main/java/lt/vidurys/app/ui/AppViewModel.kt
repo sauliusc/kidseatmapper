@@ -214,6 +214,10 @@ class AppViewModel : ViewModel() {
     fun adjust(uid: String, minutes: Int, note: String) = act {
         ViduryRepository.addManualSession(fid, uid, minutes * 60L, note); "Pakoreguota ✅"
     }
+    fun saveSession(original: SeatSession?, uid: String, startedAtMillis: Long, seconds: Long, note: String?) = act {
+        ViduryRepository.saveSession(fid, original, uid, startedAtMillis, seconds, note)
+        if (original == null) "Įrašas pridėtas ✅" else "Įrašas pataisytas ✏️"
+    }
     fun deleteSession(session: SeatSession) = act { ViduryRepository.deleteSession(fid, session); "Ištrinta 🗑️" }
     fun removeMember(uid: String) = act {
         val name = _state.value.member(uid)?.name ?: "Narys"

@@ -232,8 +232,7 @@ object ViduryRepository {
     }
 
     /**
-     * Rankinis įrašas (pamiršo paspausti / bonusas / bauda).
-     * Teigiamas – prideda laiko, neigiamas – atima.
+     * Rankinė korekcija (bonusas / bauda): teigiamas – prideda, neigiamas – atima laiko.
      */
     suspend fun addManualSession(familyId: String, uid: String, seconds: Long, note: String) {
         val famRef = db.collection("families").document(familyId)
@@ -258,13 +257,76 @@ object ViduryRepository {
         }.await()
     }
 
+    /**
+     * Admin sukuria (original == null) arba pataiso įrašą. Narių statistika pakoreguojama
+     * toje pačioje transakcijoje: atimamas senas įrašas, pridedamas naujas (gali keistis ir vaikas).
+     */
+    suspend fun saveSession(
+        familyId: String,
+        original: SeatSession?,
+        uid: String,
+        startedAtMillis: Long,
+        seconds: Long,
+        note: String?,
+    ) {
+        require(seconds > 0) { "Trukmė turi būti teigiama" }
+        val famRef = db.collection("families").document(familyId)
+        val sessions = famRef.collection("sessions")
+        val ref = original?.let { sessions.document(it.id) } ?: sessions.document()
+        val endMillis = startedAtMillis + seconds * 1000
+        db.runTransaction { tx ->
+            val uids = listOfNotNull(original?.uid, uid).distinct()
+            val snaps = uids.associateWith { tx.get(famRef.collection("members").document(it)) }
+            if (snaps.getValue(uid).exists().not()) error("Toks narys nebeegzistuoja 🤷")
+
+            val deltaSeconds = mutableMapOf<String, Long>()
+            val deltaCount = mutableMapOf<String, Long>()
+            original?.let {
+                deltaSeconds[it.uid] = (deltaSeconds[it.uid] ?: 0) - it.seconds
+                if (it.seconds > 0) deltaCount[it.uid] = (deltaCount[it.uid] ?: 0) - 1
+            }
+            deltaSeconds[uid] = (deltaSeconds[uid] ?: 0) + seconds
+            deltaCount[uid] = (deltaCount[uid] ?: 0) + 1
+
+            tx.set(
+                ref, mapOf(
+                    "uid" to uid,
+                    "startedAt" to Timestamp(Date(startedAtMillis)),
+                    "endedAt" to Timestamp(Date(endMillis)),
+                    "seconds" to seconds,
+                    "source" to (original?.source ?: Source.ADMIN).name,
+                    "note" to note?.takeIf { it.isNotBlank() },
+                    "editedAt" to Timestamp.now(),
+                )
+            )
+            uids.forEach { u ->
+                val snap = snaps.getValue(u)
+                if (!snap.exists()) return@forEach // išmestas narys – jo statistikos nebėra
+                val upd = mutableMapOf<String, Any>(
+                    "totalSeconds" to FieldValue.increment(deltaSeconds[u] ?: 0),
+                    "sessions" to FieldValue.increment(deltaCount[u] ?: 0),
+                )
+                if (u == uid) {
+                    val last = snap.getTimestamp("lastSatAt")?.toDate()?.time ?: 0
+                    if (endMillis > last) upd["lastSatAt"] = Timestamp(Date(endMillis))
+                }
+                tx.update(snap.reference, upd)
+            }
+        }.await()
+    }
+
     suspend fun deleteSession(familyId: String, session: SeatSession) {
         val famRef = db.collection("families").document(familyId)
-        db.runBatch { b ->
-            b.delete(famRef.collection("sessions").document(session.id))
-            val update = mutableMapOf<String, Any>("totalSeconds" to FieldValue.increment(-session.seconds))
-            if (session.seconds > 0) update["sessions"] = FieldValue.increment(-1)
-            b.update(famRef.collection("members").document(session.uid), update)
+        val memberRef = famRef.collection("members").document(session.uid)
+        db.runTransaction { tx ->
+            val member = tx.get(memberRef)
+            tx.delete(famRef.collection("sessions").document(session.id))
+            // Išmesto nario įrašą galima ištrinti – jo statistikos nebėra
+            if (member.exists()) {
+                val update = mutableMapOf<String, Any>("totalSeconds" to FieldValue.increment(-session.seconds))
+                if (session.seconds > 0) update["sessions"] = FieldValue.increment(-1)
+                tx.update(memberRef, update)
+            }
         }.await()
     }
 

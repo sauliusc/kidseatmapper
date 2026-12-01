@@ -1,6 +1,8 @@
 package lt.vidurys.app.ui.screens
 
 import androidx.compose.foundation.background
+import lt.vidurys.app.data.SeatSession
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,6 +66,8 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
     var confirmReset by remember { mutableStateOf(false) }
     var confirmNewCode by remember { mutableStateOf(false) }
     var kickCandidate by remember { mutableStateOf<Member?>(null) }
+    var editing by remember { mutableStateOf<EditTarget?>(null) }
+    var deleteCandidate by remember { mutableStateOf<SeatSession?>(null) }
     val ordered = fam.order.mapNotNull { state.member(it) }.filter { it in state.kids } +
         state.kids.filter { it.uid !in fam.order }
 
@@ -122,7 +126,7 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
             }
         }
         item {
-            Section("Korekcijos (pamiršo / bonusas / bauda)") {
+            Section("Greitos korekcijos (bonusas / bauda)") {
                 state.kids.forEach { m ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${m.emoji} ${m.name}", Modifier.weight(1f))
@@ -133,12 +137,37 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
                 }
             }
         }
-        item { Text("Paskutinės sesijos", style = MaterialTheme.typography.titleLarge) }
-        items(state.sessions.take(20)) { s ->
-            val m = state.member(s.uid)
+        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${m?.emoji ?: "👻"} ${m?.name ?: "Buvęs narys"} · ${formatHm(kotlin.math.abs(s.seconds))}${s.note?.let { " · $it" } ?: ""}", Modifier.weight(1f))
-                IconButton(onClick = { vm.deleteSession(s) }) { Icon(Icons.Default.Delete, "Trinti", tint = HotPink) }
+                Text("Įrašai", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { editing = EditTarget.New }, enabled = state.kids.isNotEmpty()) {
+                    Text("➕ Pridėti įrašą")
+                }
+            }
+            Text("Paspausk įrašą, kad pataisytum.", color = Muted, fontSize = 13.sp)
+        }
+        items(state.sessions, key = { it.id }) { s ->
+            val m = state.member(s.uid)
+            // Neigiamos korekcijos (-15) ir išmestų narių įrašai – tik trinami
+            val editable = s.seconds > 0 && m != null
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = editable) { editing = EditTarget.Existing(s) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${m?.emoji ?: "👻"} ${m?.name ?: "Buvęs narys"} · " +
+                            (if (s.seconds < 0) "-" else "") + formatHm(kotlin.math.abs(s.seconds)),
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        formatSessionStart(s.startedAtMillis) + (s.note?.let { " · $it" } ?: ""),
+                        color = Muted, fontSize = 13.sp,
+                    )
+                }
+                IconButton(onClick = { deleteCandidate = s }) { Icon(Icons.Default.Delete, "Trinti", tint = HotPink) }
             }
         }
         item {
@@ -148,6 +177,28 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    editing?.let { target ->
+        SessionEditorDialog(
+            kids = state.kids,
+            original = (target as? EditTarget.Existing)?.session,
+            onSave = { uid, start, secs, note ->
+                vm.saveSession((target as? EditTarget.Existing)?.session, uid, start, secs, note)
+                editing = null
+            },
+            onDismiss = { editing = null },
+        )
+    }
+
+    deleteCandidate?.let { s ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text("Ištrinti įrašą? 🗑️") },
+            text = { Text("${state.member(s.uid)?.name ?: "Buvęs narys"} · ${formatSessionStart(s.startedAtMillis)} · ${formatHm(kotlin.math.abs(s.seconds))}. Laikas bus atimtas iš sumos.") },
+            confirmButton = { TextButton(onClick = { vm.deleteSession(s); deleteCandidate = null }) { Text("Ištrinti", color = HotPink) } },
+            dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Ne") } },
+        )
     }
 
     kickCandidate?.let { m ->
@@ -186,4 +237,10 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Ne") } },
         )
     }
+}
+
+/** Ką redaguojam: naują įrašą ar esamą. */
+private sealed interface EditTarget {
+    data object New : EditTarget
+    data class Existing(val session: SeatSession) : EditTarget
 }
