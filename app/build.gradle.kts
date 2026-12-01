@@ -6,7 +6,10 @@ plugins {
 
 android {
     namespace = "lt.vidurys.app"
-    compileSdk = 37
+    // Naujausios Compose bibliotekos reikalauja tarpinės API versijos 37.x (AGP 9 DSL)
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "lt.vidurys.app"
