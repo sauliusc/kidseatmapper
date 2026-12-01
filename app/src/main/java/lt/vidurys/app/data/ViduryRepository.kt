@@ -2,6 +2,8 @@ package lt.vidurys.app.data
 
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -37,6 +39,18 @@ object ViduryRepository {
     }
 
     fun signOut() = auth.signOut()
+
+    /** Slaptažodžio keitimas: Firebase reikalauja neseniai patvirtinti tapatybę dabartiniu slaptažodžiu. */
+    suspend fun changePassword(current: String, new: String) {
+        val user = auth.currentUser ?: error("Neprisijungęs 🤷")
+        val email = user.email ?: error("Paskyra be el. pašto 🤷")
+        try {
+            user.reauthenticate(EmailAuthProvider.getCredential(email, current)).await()
+        } catch (e: FirebaseAuthInvalidCredentialsException) {
+            throw IllegalArgumentException("Neteisingas dabartinis slaptažodis 🙅")
+        }
+        user.updatePassword(new).await()
+    }
 
     /** Slaptažodžio atkūrimo laiškas (lietuviškai). Firebase neatskleidžia, ar paskyra egzistuoja. */
     suspend fun sendPasswordReset(email: String) {

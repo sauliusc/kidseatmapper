@@ -224,6 +224,50 @@ fun ResetPasswordDialog(initialEmail: String, onSend: (String) -> Unit, onDismis
     )
 }
 
+@Composable
+fun ChangePasswordDialog(onChange: (current: String, new: String) -> Unit, onDismiss: () -> Unit) {
+    var current by remember { mutableStateOf("") }
+    var new by remember { mutableStateOf("") }
+    var new2 by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
+    val currentError = if (submitted && current.isEmpty()) "Įvesk dabartinį slaptažodį" else null
+    val newError = when {
+        !submitted -> null
+        new.length < 6 -> "Bent 6 simboliai"
+        new == current -> "Naujas turi skirtis nuo dabartinio"
+        else -> null
+    }
+    val new2Error = if (submitted && new2 != new) "Slaptažodžiai nesutampa" else null
+
+    @Composable
+    fun field(value: String, onValue: (String) -> Unit, label: String, error: String?) = OutlinedTextField(
+        value, onValue, label = { Text(label) }, singleLine = true,
+        isError = error != null, supportingText = error?.let { { Text(it) } },
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Keisti slaptažodį 🔐") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                field(current, { current = it }, "Dabartinis slaptažodis", currentError)
+                field(new, { new = it }, "Naujas slaptažodis (min 6)", newError)
+                field(new2, { new2 = it }, "Pakartok naują", new2Error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                submitted = true
+                if (current.isNotEmpty() && new.length >= 6 && new != current && new2 == new) onChange(current, new)
+            }) { Text("Keisti") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Atšaukti") } },
+    )
+}
+
 private val emojis = listOf("😎", "🦖", "🐸", "👽", "🤡", "🦄", "🐼", "🔥", "🎮", "⚽", "🎧", "🍕")
 
 @Composable
