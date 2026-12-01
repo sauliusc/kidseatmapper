@@ -155,7 +155,8 @@ Išvestį įdėk į `ANDROID_KEYSTORE_BASE64`. `.jks` failą saugok – jį pame
 ---
 
 ## 🛡️ Admin galimybės
-- Kvietimo kodas vaikams
+- Kvietimo kodas vaikams ir „Naujas kodas“ (senas nebegalioja)
+- Narių išmetimas (istorija lieka; išmestas vaikas grąžinamas į „prisijungti prie šeimos“ ekraną)
 - Režimas 🔁 / ⏱️ ir tolerancija
 - Sekos keitimas (tie-break)
 - Korekcijos: −15 min / +15 min / +1 h (pamiršo paspausti, bonusas, bauda 😈)
