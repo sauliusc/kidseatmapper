@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import lt.vidurys.app.R
 import lt.vidurys.app.data.Source
 import lt.vidurys.app.data.ViduryRepository
 
@@ -127,7 +128,7 @@ object AutoNotifications {
             ctx, 1, Intent(ctx, NotificationActionReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(ctx, TripDetection.CHANNEL)
-            .setSmallIcon(android.R.drawable.star_big_on)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Važiuojam! 🚗")
             .setContentText("Sėdi per vidurį? Spausk, kad laikas skaičiuotųsi ⏱️")
             .addAction(0, "AŠ VIDURYJE 🫠", action)
@@ -139,7 +140,7 @@ object AutoNotifications {
     @SuppressLint("MissingPermission")
     fun stopped(ctx: Context, seconds: Long) {
         val n = NotificationCompat.Builder(ctx, TripDetection.CHANNEL)
-            .setSmallIcon(android.R.drawable.star_big_on)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Išlipai – laisvas 🕊️")
             .setContentText(if (seconds > 0) "Įskaityta ${seconds / 60} min. Respect 🫡" else "Per trumpai, neįskaityta")
             .build()

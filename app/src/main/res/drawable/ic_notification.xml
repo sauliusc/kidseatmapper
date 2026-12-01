@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notifikacijų ikona (vienspalvė) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M2.2,10 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0 ZM15.2,10 a3.3,3.3 0 1,0 6.6,0 a3.3,3.3 0 1,0 -6.6,0 ZM9.8,10.5 a2.2,3.2 0 1,0 4.4,0 a2.2,3.2 0 1,0 -4.4,0 ZM4.0,15.5 h16.0 a2.5,2.5 0 0,1 2.5,2.5 v0.0 a2.5,2.5 0 0,1 -2.5,2.5 h-16.0 a2.5,2.5 0 0,1 -2.5,-2.5 v-0.0 a2.5,2.5 0 0,1 2.5,-2.5 Z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M15.6,4 q1.1,1.6 0,2.5 q-1.1,-0.9 0,-2.5 Z"
+        android:fillColor="#FFFFFF" />
+</vector>
