@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.EventSeat
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -136,6 +137,7 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
     val myTurn = next?.uid == me?.uid
     var confirmNotMyTurn by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
+    var showChangePassword by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -147,6 +149,9 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
                 Column(Modifier.weight(1f)) {
                     Text(fam.name.uppercase(), color = Muted, fontWeight = FontWeight.Bold)
                     Text("Yo, ${me?.name ?: "bro"} ${me?.emoji ?: ""}", style = MaterialTheme.typography.headlineMedium)
+                }
+                IconButton(onClick = { showChangePassword = true }) {
+                    Icon(Icons.Default.Key, contentDescription = "Keisti slaptažodį", tint = Muted)
                 }
                 IconButton(onClick = { confirmLogout = true }) {
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Atsijungti", tint = Muted)
@@ -225,6 +230,13 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+
+    if (showChangePassword) {
+        ChangePasswordDialog(
+            onChange = { cur, new -> showChangePassword = false; vm.changePassword(cur, new) },
+            onDismiss = { showChangePassword = false },
+        )
     }
 
     if (confirmLogout) {
