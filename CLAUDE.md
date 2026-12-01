@@ -18,4 +18,5 @@
 - `core/` – gryna Kotlin eilės logika (`MiddleSeatQueue`), testai: `./gradlew :core:test`.
 - `app/` – Android (Compose + Firebase). `app/google-services.json` necommit'inamas.
 - `firebase/` – Firestore taisyklės ir Cloud Function webhook'as. `nextUp()` JS kopija turi atitikti Kotlin logiką.
+- Firestore taisyklės turi testus: `cd firebase/rules-tests && npm ci && npm test` (reikia Java 21). Keičiant taisykles – papildyk testus.
 - UI tekstai – lietuvių kalba, paaugliškas slengas (`ui/Slang.kt`).
