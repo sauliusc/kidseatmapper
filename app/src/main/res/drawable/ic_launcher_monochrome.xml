@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ themed icon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M22,52 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 ZM25.2,48 h3.5999999999999996 a2.2,2.2 0 0,1 2.2,2.2 v0.5999999999999996 a2.2,2.2 0 0,1 -2.2,2.2 h-3.5999999999999996 a2.2,2.2 0 0,1 -2.2,-2.2 v-0.5999999999999996 a2.2,2.2 0 0,1 2.2,-2.2 ZM35.2,48 h3.5999999999999996 a2.2,2.2 0 0,1 2.2,2.2 v0.5999999999999996 a2.2,2.2 0 0,1 -2.2,2.2 h-3.5999999999999996 a2.2,2.2 0 0,1 -2.2,-2.2 v-0.5999999999999996 a2.2,2.2 0 0,1 2.2,-2.2 Z"
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd" />
+    <path
+        android:pathData="M66,52 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 ZM69.2,48 h3.5999999999999996 a2.2,2.2 0 0,1 2.2,2.2 v0.5999999999999996 a2.2,2.2 0 0,1 -2.2,2.2 h-3.5999999999999996 a2.2,2.2 0 0,1 -2.2,-2.2 v-0.5999999999999996 a2.2,2.2 0 0,1 2.2,-2.2 ZM79.2,48 h3.5999999999999996 a2.2,2.2 0 0,1 2.2,2.2 v0.5999999999999996 a2.2,2.2 0 0,1 -2.2,2.2 h-3.5999999999999996 a2.2,2.2 0 0,1 -2.2,-2.2 v-0.5999999999999996 a2.2,2.2 0 0,1 2.2,-2.2 Z"
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd" />
+    <path
+        android:pathData="M47.5,55 a6.5,9.5 0 1,0 13.0,0 a6.5,9.5 0 1,0 -13.0,0 ZM51.9,59.8 a2.1,2.7 0 1,0 4.2,0 a2.1,2.7 0 1,0 -4.2,0 Z"
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd" />
+    <path
+        android:pathData="M18,74 a13,8 0 1,0 26,0 a13,8 0 1,0 -26,0 ZM64,74 a13,8 0 1,0 26,0 a13,8 0 1,0 -26,0 ZM48,74 a6,8 0 1,0 12,0 a6,8 0 1,0 -12,0 Z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M62.5,41.5 q2.4,3.4 0,5.2 q-2.4,-1.8 0,-5.2 Z"
+        android:fillColor="#FFFFFF" />
+</vector>
