@@ -1,6 +1,9 @@
 package lt.vidurys.app.ui
 
 import androidx.lifecycle.ViewModel
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthException
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -104,8 +107,25 @@ class AppViewModel : ViewModel() {
 
     private fun act(block: suspend () -> String?) = viewModelScope.launch {
         _state.update { it.copy(busy = true) }
-        val msg = runCatching { block() }.getOrElse { it.message ?: "Kažkas sulūžo 💥" }
+        val msg = runCatching { block() }.getOrElse { humanError(it) }
         _state.update { it.copy(busy = false, toast = msg) }
+    }
+
+    /** Firebase klaidos – žmonių (ir paauglių) kalba. */
+    private fun humanError(e: Throwable): String = when (e) {
+        is FirebaseAuthException -> when (e.errorCode) {
+            "ERROR_INVALID_EMAIL" -> "Kažkas ne taip su el. paštu 🤔"
+            "ERROR_WEAK_PASSWORD" -> "Per silpnas slaptažodis – bent 6 simboliai 💪"
+            "ERROR_EMAIL_ALREADY_IN_USE" -> "Tokia paskyra jau yra – prisijunk 👋"
+            "ERROR_INVALID_CREDENTIAL", "ERROR_WRONG_PASSWORD", "ERROR_USER_NOT_FOUND" ->
+                "Neteisingas el. paštas arba slaptažodis 🙅"
+            "ERROR_USER_DISABLED" -> "Paskyra užblokuota 🚫"
+            "ERROR_OPERATION_NOT_ALLOWED" -> "Registracija el. paštu neįjungta Firebase (žr. docs/FIREBASE_SETUP.md)"
+            else -> e.message ?: "Prisijungti nepavyko 💥"
+        }
+        is FirebaseNetworkException -> "Nėra interneto 📵"
+        is FirebaseTooManyRequestsException -> "Per daug bandymų – palauk kelias minutes ⏳"
+        else -> e.message ?: "Kažkas sulūžo 💥"
     }
 
     fun consumeToast() = _state.update { it.copy(toast = null) }
