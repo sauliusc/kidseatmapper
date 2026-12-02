@@ -37,6 +37,8 @@ Tas pats `vidurys://seat` veikia ir kaip deep link (Android shortcut, Tasker ir 
 (Google Activity Recognition Transition API – vartoja labai mažai baterijos, veikia fone).
 
 - **ENTER** → notifikacija su mygtuku **„AŠ VIDURYJE 🫠“** (1 tap, app atidaryti nereikia).
+  Siunčiama **tik penktadienį, šeštadienį ir sekmadienį** (telefono laiku) – darbo dienomis tylu
+  (`core/.../TripNotificationDays.kt`).
 - **EXIT** → jei šiuo metu viduryje sėdi šio telefono savininkas – sėdėjimas sustabdomas automatiškai.
 
 Reikia leidimo *Fizinė veikla* (Android 10+) ir notifikacijų (Android 13+); app'as jų paprašo paleidus.
