@@ -17,7 +17,7 @@ android {
         targetSdk = 35
         // CI paduoda GitHub run numerį – kiekvienas buildas gauna didesnį versionCode
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.4.2"
+        versionName = "0.4.3"
     }
 
     // Release raktas iš CI secret'ų (žr. README → CI). Be jų release pasirašomas debug raktu.

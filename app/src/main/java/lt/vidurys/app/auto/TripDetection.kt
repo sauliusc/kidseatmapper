@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import lt.vidurys.app.MainActivity
 import lt.vidurys.app.R
 import lt.vidurys.app.data.Source
 import lt.vidurys.app.data.ViduryRepository
@@ -33,9 +34,9 @@ import lt.vidurys.core.TripNotificationDays
  *
  *  - IN_VEHICLE ENTER  → (tik Pn–Št–Sk) notifikacija vaikui, kurio eilė: "Važiuojam! Tu viduryje? [AŠ VIDURYJE]"
  *                        (vienas paspaudimas – nes telefonas nežino, KURIS vaikas sėdi per vidurį)
- *  - IN_VEHICLE EXIT   → jei šiuo metu sėdžiu AŠ – sėdėjimas sustabdomas automatiškai.
+ *  - IN_VEHICLE EXIT   → jei šiuo metu sėdžiu AŠ – notifikacija „Išlipai? [SUSTABDYTI]“ (automatiškai nestabdom).
  *
- * Stop'as yra pilnai automatinis, start'as – pusiau (1 tap iš notifikacijos arba NFC lipdukas).
+ * Ir pradžia, ir pabaiga – vienu paspaudimu notifikacijoje (arba NFC lipduku). Jei kažkas jau sėdi – pradžios nesiūlom.
  */
 object TripDetection {
     const val CHANNEL = "trips"
@@ -83,15 +84,46 @@ class TripTransitionReceiver : BroadcastReceiver() {
                 val fid = ViduryRepository.myFamilyId() ?: return@launch
                 for (e in result.transitionEvents) {
                     if (e.activityType != DetectedActivity.IN_VEHICLE) continue
+                    val sitter = runCatching { ViduryRepository.activeSitter(fid) }.getOrNull()
                     if (e.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER) {
-                        // Siūlom pradėti tik savaitgalio kelionėse (Pn–Sk); kitomis dienomis – tyliai
-                        if (TripNotificationDays.shouldNotify()) AutoNotifications.askToStart(ctx)
-                    } else {
-                        // Automatinis sustabdymas – visas dienas (jei sėdėjimas pradėtas ranka)
-                        // Sustabdom tik jei sėdžiu AŠ (kiti vaikai irgi išlipa, bet stop'as idempotentiškas)
+                        // Siūlom pradėti tik savaitgalio kelionėse (Pn–Sk) ir tik jei dar niekas nesėdi
+                        if (TripNotificationDays.shouldNotify() && sitter == null) AutoNotifications.askToStart(ctx)
+                    } else if (sitter == uid) {
+                        // Išlipus nestabdom automatiškai – klausiam sėdinčiojo
+                        AutoNotifications.askToStop(ctx)
+                    }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** Notifikacijų mygtukai „AŠ VIDURYJE“ ir „SUSTABDYTI“. */
+class NotificationActionReceiver : BroadcastReceiver() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val uid = ViduryRepository.currentUid ?: return
+        val action = intent.action
+        val pending = goAsync()
+        scope.launch {
+            try {
+                val fid = ViduryRepository.myFamilyId() ?: return@launch
+                val nm = NotificationManagerCompat.from(ctx)
+                when (action) {
+                    AutoNotifications.ACTION_START -> {
+                        nm.cancel(AutoNotifications.ID_START)
+                        runCatching { ViduryRepository.startSitting(fid, uid, Source.AUTO) }
+                            .onFailure { AutoNotifications.info(ctx, "Nepavyko 😬", it.message ?: "Gal kažkas jau sėdi viduryje?") }
+                    }
+                    AutoNotifications.ACTION_STOP -> {
+                        nm.cancel(AutoNotifications.ID_STOP)
+                        // Stabdom tik savo sėdėjimą (gal jau sustabdė app'e ar admin)
                         if (ViduryRepository.activeSitter(fid) == uid) {
-                            val secs = ViduryRepository.stopSitting(fid)
-                            AutoNotifications.stopped(ctx, secs)
+                            val secs = runCatching { ViduryRepository.stopSitting(fid) }.getOrNull()
+                            if (secs != null) AutoNotifications.stopped(ctx, secs)
                         }
                     }
                 }
@@ -102,51 +134,60 @@ class TripTransitionReceiver : BroadcastReceiver() {
     }
 }
 
-/** Notifikacijos mygtukas "AŠ VIDURYJE". */
-class NotificationActionReceiver : BroadcastReceiver() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    override fun onReceive(ctx: Context, intent: Intent) {
-        val uid = ViduryRepository.currentUid ?: return
-        val pending = goAsync()
-        scope.launch {
-            try {
-                val fid = ViduryRepository.myFamilyId() ?: return@launch
-                runCatching { ViduryRepository.startSitting(fid, uid, Source.AUTO) }
-                NotificationManagerCompat.from(ctx).cancel(AutoNotifications.ID_START)
-            } finally {
-                pending.finish()
-            }
-        }
-    }
-}
-
 object AutoNotifications {
     const val ID_START = 1
-    private const val ID_STOP = 2
+    const val ID_STOP = 2
+    private const val ID_INFO = 3
+    const val ACTION_START = "lt.vidurys.app.action.START_SITTING"
+    const val ACTION_STOP = "lt.vidurys.app.action.STOP_SITTING"
+
+    private fun actionIntent(ctx: Context, action: String, requestCode: Int) = PendingIntent.getBroadcast(
+        ctx, requestCode, Intent(ctx, NotificationActionReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** Atidaro app'ą paspaudus ant pačios notifikacijos. */
+    private fun openApp(ctx: Context) = PendingIntent.getActivity(
+        ctx, 10, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
 
     @SuppressLint("MissingPermission")
-    fun askToStart(ctx: Context) {
-        val action = PendingIntent.getBroadcast(
-            ctx, 1, Intent(ctx, NotificationActionReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
-        )
-        val n = NotificationCompat.Builder(ctx, TripDetection.CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
+    private fun show(ctx: Context, id: Int, n: NotificationCompat.Builder) {
+        runCatching { NotificationManagerCompat.from(ctx).notify(id, n.setSmallIcon(R.drawable.ic_notification).build()) }
+    }
+
+    fun askToStart(ctx: Context) = show(
+        ctx, ID_START,
+        NotificationCompat.Builder(ctx, TripDetection.CHANNEL)
             .setContentTitle("Važiuojam! 🚗")
             .setContentText("Sėdi per vidurį? Spausk, kad laikas skaičiuotųsi ⏱️")
-            .addAction(0, "AŠ VIDURYJE 🫠", action)
-            .setAutoCancel(true)
-            .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(ID_START, n) }
-    }
+            .setContentIntent(openApp(ctx))
+            .addAction(0, "AŠ VIDURYJE 🫠", actionIntent(ctx, ACTION_START, 1))
+            .setAutoCancel(true),
+    )
 
-    @SuppressLint("MissingPermission")
-    fun stopped(ctx: Context, seconds: Long) {
-        val n = NotificationCompat.Builder(ctx, TripDetection.CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Išlipai – laisvas 🕊️")
-            .setContentText(if (seconds > 0) "Įskaityta ${seconds / 60} min. Respect 🫡" else "Per trumpai, neįskaityta")
-            .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(ID_STOP, n) }
-    }
+    fun askToStop(ctx: Context) = show(
+        ctx, ID_STOP,
+        NotificationCompat.Builder(ctx, TripDetection.CHANNEL)
+            .setContentTitle("Išlipai? 🚪")
+            .setContentText("Tavo laikas viduryje vis dar skaičiuojasi. Sustabdyti?")
+            .setContentIntent(openApp(ctx))
+            .addAction(0, "SUSTABDYTI ⏹️", actionIntent(ctx, ACTION_STOP, 2))
+            .setAutoCancel(true),
+    )
+
+    fun stopped(ctx: Context, seconds: Long) = info(
+        ctx,
+        "Laisvas 🕊️",
+        if (seconds > 0) "Įskaityta ${seconds / 60} min. Respect 🫡" else "Per trumpai, neįskaityta",
+    )
+
+    fun info(ctx: Context, title: String, text: String) = show(
+        ctx, ID_INFO,
+        NotificationCompat.Builder(ctx, TripDetection.CHANNEL)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openApp(ctx))
+            .setAutoCancel(true),
+    )
 }
