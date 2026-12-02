@@ -9,13 +9,13 @@ Todėl geriausias sprendimas – derinys: automatika pasako „važiuojam / sust
 | # | Būdas | Start | Stop | Patikimumas | Sudėtingumas | Statusas |
 |---|---|---|---|---|---|---|
 | 1 | **NFC lipdukas ant vidurinės sėdynės** | prilietei telefonu | prilietei dar kartą | ⭐⭐⭐⭐⭐ | ~1 € lipdukas | ✅ įgyvendinta |
-| 2 | **Activity Recognition** (Google Play Services) | notifikacija „Važiuojam! Tu viduryje?“ → 1 tap | **pilnai automatinis** išlipus | ⭐⭐⭐⭐ | nieko papildomai | ✅ įgyvendinta |
+| 2 | **Activity Recognition** (Google Play Services) | notifikacija „Važiuojam! Tu viduryje?“ → 1 tap | išlipus – notifikacija „Sustabdyti?“ → 1 tap | ⭐⭐⭐⭐ | nieko papildomai | ✅ įgyvendinta |
 | 3 | **Webhook + Home Assistant** (Life360 / HA Companion / mašinos BT) | automatiškai pasodina tą, kurio eilė | automatiškai | ⭐⭐⭐ | reikia HA + Blaze plano | ✅ webhook įgyvendintas |
 | 4 | **Tiesioginė Life360 integracija app'e** | – | – | ⭐ | aukštas | ❌ nerekomenduojama |
 
 ### Rekomendacija
 **1 + 2 kartu.** NFC lipdukas – fun ir 100 % tikslus („tap'ini sėsdamas“), o Activity Recognition
-garantuoja, kad pamiršus išjungti laikas nesiskaičiuos visą dieną – išlipus sustos pats.
+primena išlipus: „Sustabdyti?“ – kad pamiršus laikas nesiskaičiuotų visą dieną.
 
 ---
 
@@ -37,9 +37,11 @@ Tas pats `vidurys://seat` veikia ir kaip deep link (Android shortcut, Tasker ir 
 (Google Activity Recognition Transition API – vartoja labai mažai baterijos, veikia fone).
 
 - **ENTER** → notifikacija su mygtuku **„AŠ VIDURYJE 🫠“** (1 tap, app atidaryti nereikia).
+  Nerodoma, jei kažkas jau sėdi viduryje.
   Siunčiama **tik penktadienį, šeštadienį ir sekmadienį** (telefono laiku) – darbo dienomis tylu
   (`core/.../TripNotificationDays.kt`).
-- **EXIT** → jei šiuo metu viduryje sėdi šio telefono savininkas – sėdėjimas sustabdomas automatiškai.
+- **EXIT** → jei šiuo metu viduryje sėdi šio telefono savininkas – notifikacija **„Išlipai? [SUSTABDYTI ⏹️]“**.
+  Automatiškai nestabdoma – laikas sustoja tik paspaudus (arba app'e / NFC).
 
 Reikia leidimo *Fizinė veikla* (Android 10+) ir notifikacijų (Android 13+); app'as jų paprašo paleidus.
 Aptikimas užtrunka ~1–3 min. nuo važiavimo pradžios / pabaigos – tai normalu (įskaičiuojama ±1–2 min.).
