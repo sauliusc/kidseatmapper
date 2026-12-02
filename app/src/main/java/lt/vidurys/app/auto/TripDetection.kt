@@ -25,12 +25,13 @@ import kotlinx.coroutines.launch
 import lt.vidurys.app.R
 import lt.vidurys.app.data.Source
 import lt.vidurys.app.data.ViduryRepository
+import lt.vidurys.core.TripNotificationDays
 
 /**
  * Automatinis fiksavimas BE Life360 – naudojam Google Activity Recognition Transition API,
  * kuris telefone (mažai eikvodamas bateriją) praneša "įlipo į transportą" / "išlipo".
  *
- *  - IN_VEHICLE ENTER  → notifikacija vaikui, kurio eilė: "Važiuojam! Tu viduryje? [AŠ VIDURYJE]"
+ *  - IN_VEHICLE ENTER  → (tik Pn–Št–Sk) notifikacija vaikui, kurio eilė: "Važiuojam! Tu viduryje? [AŠ VIDURYJE]"
  *                        (vienas paspaudimas – nes telefonas nežino, KURIS vaikas sėdi per vidurį)
  *  - IN_VEHICLE EXIT   → jei šiuo metu sėdžiu AŠ – sėdėjimas sustabdomas automatiškai.
  *
@@ -83,8 +84,10 @@ class TripTransitionReceiver : BroadcastReceiver() {
                 for (e in result.transitionEvents) {
                     if (e.activityType != DetectedActivity.IN_VEHICLE) continue
                     if (e.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER) {
-                        AutoNotifications.askToStart(ctx)
+                        // Siūlom pradėti tik savaitgalio kelionėse (Pn–Sk); kitomis dienomis – tyliai
+                        if (TripNotificationDays.shouldNotify()) AutoNotifications.askToStart(ctx)
                     } else {
+                        // Automatinis sustabdymas – visas dienas (jei sėdėjimas pradėtas ranka)
                         // Sustabdom tik jei sėdžiu AŠ (kiti vaikai irgi išlipa, bet stop'as idempotentiškas)
                         if (ViduryRepository.activeSitter(fid) == uid) {
                             val secs = ViduryRepository.stopSitting(fid)
