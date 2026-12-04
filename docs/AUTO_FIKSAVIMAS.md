@@ -33,6 +33,9 @@ Tas pats `vidurys://seat` veikia ir kaip deep link (Android shortcut, Tasker ir 
 
 ## 2. Activity Recognition 🚗
 
+**Pagal nutylėjimą išjungta.** Įjungia admin: Admin → Notifikacijos → „Važiavimo notifikacijos“ (galioja visai šeimai).
+Kol išjungta, telefonas važiavimo nestebi ir leidimų neprašo.
+
 `app/.../auto/TripDetection.kt` registruoja `IN_VEHICLE` ENTER/EXIT perėjimus
 (Google Activity Recognition Transition API – vartoja labai mažai baterijos, veikia fone).
 

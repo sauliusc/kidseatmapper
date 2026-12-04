@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -109,6 +110,21 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
                     var tol by remember(fam.toleranceMin) { mutableFloatStateOf(fam.toleranceMin.toFloat()) }
                     Text("Tolerancija: ${tol.toInt()} min (mažesnis skirtumas = lygiosios → sėdasi tas, kas seniau sėdėjo)", color = Muted)
                     Slider(tol, { tol = it }, valueRange = 0f..60f, steps = 11, onValueChangeFinished = { vm.setTolerance(tol.toInt()) })
+                }
+            }
+        }
+        item {
+            Section("Notifikacijos") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Važiavimo notifikacijos", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Aptikus važiavimą (Pn–Sk): „Važiuojam! Tu viduryje?“, išlipus – „Sustabdyti?“. " +
+                                "Galioja visai šeimai.",
+                            color = Muted, fontSize = 13.sp,
+                        )
+                    }
+                    Switch(checked = fam.tripNotifications, onCheckedChange = { vm.setTripNotifications(it) })
                 }
             }
         }

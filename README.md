@@ -158,6 +158,7 @@ Išvestį įdėk į `ANDROID_KEYSTORE_BASE64`. `.jks` failą saugok – jį pame
 - Kvietimo kodas vaikams ir „Naujas kodas“ (senas nebegalioja)
 - Narių išmetimas (istorija lieka; išmestas vaikas grąžinamas į „prisijungti prie šeimos“ ekraną)
 - Režimas 🔁 / ⏱️ ir tolerancija
+- Važiavimo notifikacijos – įjungti / išjungti visai šeimai (pagal nutylėjimą išjungtos)
 - Sekos keitimas (tie-break)
 - Korekcijos: −15 min / +15 min / +1 h (pamiršo paspausti, bonusas, bauda 😈)
 - Įrašų pridėjimas rankiniu būdu ir redagavimas: vaikas, data, laikas, trukmė, pastaba (suma perskaičiuojama)

@@ -92,6 +92,14 @@ describe("pradėti sėdėjimą", () => {
   test("vaikas negali keisti kitų šeimos laukų", async () => {
     await assertFails(updateDoc(fam(as(EMA)), { mode: "ROTATION" }));
   });
+
+  test("vaikas negali įjungti / išjungti važiavimo notifikacijų", async () => {
+    await assertFails(updateDoc(fam(as(EMA)), { tripNotifications: false }));
+  });
+
+  test("admin gali įjungti / išjungti važiavimo notifikacijas", async () => {
+    await assertSucceeds(updateDoc(fam(as(ADMIN)), { tripNotifications: true }));
+  });
 });
 
 describe("kol sėdi kitas", () => {

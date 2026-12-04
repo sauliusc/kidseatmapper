@@ -8,7 +8,7 @@ import lt.vidurys.core.QueueMode
  *
  * users/{uid}                         { familyId }
  * invites/{CODE}                      { familyId }
- * families/{fid}                      { name, inviteCode, adminUids[], order[], mode, toleranceMin, active{...}|null }
+ * families/{fid}                      { name, inviteCode, adminUids[], order[], mode, toleranceMin, tripNotifications, active{...}|null }
  * families/{fid}/members/{uid}        { name, emoji, role: "kid"|"admin", totalSeconds, sessions, lastSatAt }
  * families/{fid}/sessions/{autoId}    { uid, startedAt, endedAt, seconds, source, note }
  */
@@ -32,6 +32,8 @@ data class Family(
     val order: List<String>,
     val mode: QueueMode,
     val toleranceMin: Int,
+    /** Važiavimo notifikacijos (aptikus važiavimą). Pagal nutylėjimą išjungtos. */
+    val tripNotifications: Boolean = false,
     val active: ActiveSession?,
 )
 

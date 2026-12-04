@@ -60,6 +60,15 @@ object TripDetection {
             .requestActivityTransitionUpdates(ActivityTransitionRequest(transitions), pendingIntent(ctx))
     }
 
+    /** Nebestebėti važiavimo ir nuimti likusias notifikacijas. */
+    fun disable(ctx: Context) {
+        runCatching { ActivityRecognition.getClient(ctx).removeActivityTransitionUpdates(pendingIntent(ctx)) }
+        NotificationManagerCompat.from(ctx).apply {
+            cancel(AutoNotifications.ID_START)
+            cancel(AutoNotifications.ID_STOP)
+        }
+    }
+
     private fun pendingIntent(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
         ctx, REQ, Intent(ctx, TripTransitionReceiver::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE, // MUTABLE – sistema prideda rezultatą
@@ -82,9 +91,11 @@ class TripTransitionReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 val fid = ViduryRepository.myFamilyId() ?: return@launch
+                val (enabled, sitter) = runCatching { ViduryRepository.tripState(fid) }.getOrNull() ?: return@launch
+                // Šeimos nustatymas išjungtas – jokių notifikacijų (ir nebestebim)
+                if (!enabled) { TripDetection.disable(ctx); return@launch }
                 for (e in result.transitionEvents) {
                     if (e.activityType != DetectedActivity.IN_VEHICLE) continue
-                    val sitter = runCatching { ViduryRepository.activeSitter(fid) }.getOrNull()
                     if (e.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER) {
                         // Siūlom pradėti tik savaitgalio kelionėse (Pn–Sk) ir tik jei dar niekas nesėdi
                         if (TripNotificationDays.shouldNotify() && sitter == null) AutoNotifications.askToStart(ctx)
