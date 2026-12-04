@@ -228,6 +228,18 @@ object ViduryRepository {
         db.collection("families").document(familyId).update("toleranceMin", minutes).await()
     }
 
+    suspend fun setTripNotifications(familyId: String, enabled: Boolean) {
+        db.collection("families").document(familyId).update("tripNotifications", enabled).await()
+    }
+
+    /** Fono receiver'iui: ar šeimoje įjungtos važiavimo notifikacijos ir kas dabar sėdi. */
+    suspend fun tripState(familyId: String): Pair<Boolean, String?> {
+        val fam = db.collection("families").document(familyId).get().await()
+        @Suppress("UNCHECKED_CAST")
+        val sitter = (fam.get("active") as? Map<String, Any?>)?.get("uid") as? String
+        return (fam.getBoolean("tripNotifications") ?: false) to sitter
+    }
+
     suspend fun setOrder(familyId: String, order: List<String>) {
         db.collection("families").document(familyId).update("order", order).await()
     }
@@ -415,6 +427,7 @@ object ViduryRepository {
             order = (get("order") as? List<String>).orEmpty(),
             mode = runCatching { QueueMode.valueOf(getString("mode")!!) }.getOrDefault(QueueMode.ROTATION),
             toleranceMin = getLong("toleranceMin")?.toInt() ?: 10,
+            tripNotifications = getBoolean("tripNotifications") ?: false,
             active = active,
         )
     }

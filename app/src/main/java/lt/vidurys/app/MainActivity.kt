@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,12 +46,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        askPermissions()
         handleSeatIntent(intent)
 
         setContent {
             ViduryTheme {
                 val state by vm.state.collectAsStateWithLifecycle()
+                // Važiavimo stebėjimas – tik jei šeimos nustatymuose įjungta (leidimų prašom tik tada)
+                val tripNotifications = state.family?.tripNotifications
+                LaunchedEffect(tripNotifications) {
+                    when (tripNotifications) {
+                        true -> askPermissions()
+                        false -> TripDetection.disable(this@MainActivity)
+                        null -> Unit // šeima dar neužkrauta
+                    }
+                }
                 when (state.screen) {
                     Screen.Loading -> Box(Modifier.fillMaxSize().background(Night), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Lime)

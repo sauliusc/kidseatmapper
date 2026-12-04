@@ -201,6 +201,10 @@ class AppViewModel : ViewModel() {
     private val fid get() = requireNotNull(_state.value.familyId)
 
     fun setMode(mode: QueueMode) = act { ViduryRepository.setMode(fid, mode); null }
+    fun setTripNotifications(enabled: Boolean) = act {
+        ViduryRepository.setTripNotifications(fid, enabled)
+        if (enabled) "Važiavimo notifikacijos įjungtos 🔔" else "Notifikacijos išjungtos – ramybė 🔕"
+    }
     fun setTolerance(min: Int) = act { ViduryRepository.setTolerance(fid, min); null }
     fun moveInOrder(uid: String, delta: Int) = act {
         val s = _state.value
