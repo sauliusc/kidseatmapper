@@ -117,6 +117,44 @@ object Slang {
     fun leader(seed: Any = LocalDate.now()): String = pick(leaderTitles, seed)
     fun laziest(seed: Any = LocalDate.now()): String = pick(laziestTitles, seed)
 
+    // ------------------------------------------------------------------ PRIEKIO KARALIUS 👑
+
+    val frontYourTurn = listOf(
+        "Tavo eilė sėst priekyje 👑 W", "Priekis tavo, karaliau 👑", "Shotgun – TU! 🔫",
+        "VIP vieta priekyje laukia 💎", "DJ pultas tavo – priekis! 🎧", "Main character sėdi priekyje ✨",
+        "Šiandien tu – co-pilot ✈️", "Kelias tavo, vaizdas tavo 🛣️", "Priekio sostas laisvas – sėsk 🪑👑",
+        "No cap – priekis tavo 🧢",
+    )
+    val frontNotYourTurn = listOf(
+        "Šiandien priekyje ne tu. L 😤", "Priekis – kitam. Kantrybės 🧘", "Galinė sėdynė gang 🪑",
+        "Nėra shotgun'o šiandien 🙅", "Priekio sostas užimtas kitam 👑", "Kitą kartą – tavo eilė 🤞",
+        "Sėdi gale ir valdai vibe'ą 😎",
+    )
+    val frontSittingNow = listOf(
+        "karaliauja priekyje 👑", "valdo muzikos pultą 🎧", "yra co-pilot'as ✈️", "mėgaujasi vaizdu 🛣️",
+        "sėdi soste 🪑👑", "turi geriausią vietą mašinoje 💎", "navigatoriaus pareigose 🗺️",
+    )
+    val frontStartCta = "AŠ PRIEKYJE 👑"
+    val frontStopCta = "IŠLIPAU 🚪"
+    val frontNotYourTurnWarning = "Ei, ne tavo eilė priekyje 🤨 Tikrai sėdi priekyje? (Gal apsikeitėt?)"
+
+    fun frontSittingNow(seed: Any): String = pick(frontSittingNow, seed)
+
+    fun savedFront(minutes: Long): String = listOf(
+        "+$minutes min priekyje 👑", "+$minutes min karaliavimo 👑", "+$minutes min. Sostas atlaisvintas 🪑",
+        "+$minutes min. Kitas karalius – kitą kartą 😎",
+    ).random()
+
+    private val frontLeaderTitles = listOf(
+        "👑 Priekio karalius", "🏎️ Co-pilot'ų čempionas", "🎧 Amžinas DJ", "💎 Priekio VIP",
+    )
+    private val frontLaziestTitles = listOf(
+        "🪑 Galinės sėdynės nuolatinis", "🙈 Priekio dar nematęs", "⏳ Laukia savo sosto", "🦗 Galo gyventojas",
+    )
+
+    fun frontLeader(seed: Any = LocalDate.now()): String = pick(frontLeaderTitles, seed)
+    fun frontLaziest(seed: Any = LocalDate.now()): String = pick(frontLaziestTitles, seed)
+
     // ------------------------------------------------------------------ helpers
 
     fun random(list: List<String>) = list.random()

@@ -30,33 +30,41 @@ service cloud.firestore {
 
     match /families/{fid} {
       function famPath() { return /databases/$(db)/documents/families/$(fid); }
+      // Sėdynės: vidurys – "active" (istorinis vardas), priekis – "activeFront"
+      function seatKey(seat) { return seat == 'FRONT' ? 'activeFront' : 'active'; }
       // Einamas sėdėjimas PRIEŠ ir PO šios užklausos (transakcija / batch)
-      function activeBefore() { return get(famPath()).data.get('active', null); }
-      function activeAfter() { return getAfter(famPath()).data.get('active', null); }
+      function activeBefore(key) { return get(famPath()).data.get(key, null); }
+      function activeAfter(key) { return getAfter(famPath()).data.get(key, null); }
       // Kiek realiai praėjo nuo pradžios + 10 min tolerancija telefono laikrodžiui
       function maxMillisSinceStart(active) {
         return request.time.toMillis() - active.startedAt.toMillis() + 600000;
       }
-      // Šis vaikas stabdo SAVO sėdėjimą šia pačia užklausa
-      function stoppingOwnSitting() {
-        let before = activeBefore();
-        return before != null && before.uid == request.auth.uid && activeAfter() == null;
+      // Šis vaikas stabdo SAVO sėdėjimą toje sėdynėje šia pačia užklausa
+      function stoppingOwnSitting(key) {
+        let before = activeBefore(key);
+        return before != null && before.uid == request.auth.uid && activeAfter(key) == null;
       }
 
       allow read: if isMember(fid);
       allow create: if signedIn() && request.resource.data.adminUids == [request.auth.uid];
-      // Admin keičia viską; vaikai – tik "active" lauką ir tik pagal žaidimo taisykles.
-      allow update: if isAdmin(fid) || (isMember(fid) && onlyChanges(['active']) && validActiveChange());
+      // Admin keičia viską; vaikai – tik vieną sėdėjimo lauką ir tik pagal žaidimo taisykles.
+      allow update: if isAdmin(fid) || (isMember(fid) && (
+        (onlyChanges(['active']) && validActiveChange('active', 'activeFront'))
+        || (onlyChanges(['activeFront']) && validActiveChange('activeFront', 'active'))
+      ));
 
-      function validActiveChange() {
-        let before = resource.data.get('active', null);
-        let after = request.resource.data.get('active', null);
+      function validActiveChange(key, otherKey) {
+        let before = resource.data.get(key, null);
+        let after = request.resource.data.get(key, null);
+        let other = resource.data.get(otherKey, null);
         return
-          // PRADĖTI: tik kai niekas nesėdi, tik save, pradžia = serverio laikas
+          // PRADĖTI: tik kai niekas nesėdi, tik save, pradžia = serverio laikas,
+          // ir tik jei pats nesėdi kitoje sėdynėje
           (before == null && after != null
             && after.keys().hasOnly(['uid', 'startedAt', 'source'])
             && after.uid == request.auth.uid
-            && after.startedAt == request.time)
+            && after.startedAt == request.time
+            && (other == null || other.uid != request.auth.uid))
           // SUSTABDYTI / ATŠAUKTI: tik savo sėdėjimą (kitų – tik admin)
           || (before != null && after == null && before.uid == request.auth.uid);
       }
@@ -69,26 +77,36 @@ service cloud.firestore {
             && get(/databases/$(db)/documents/invites/$(request.resource.data.joinedWithCode)).data.familyId == fid)
           || (request.resource.data.role == 'admin' && isAdminAfter(fid))
         );
-        // Vaikas keičia tik SAVO statistiką, tik stabdydamas SAVO sėdėjimą
-        // ir ne daugiau, nei realiai išsėdėjo.
-        allow update: if isAdmin(fid) || (request.auth.uid == uid && isMember(fid)
-          && onlyChanges(['totalSeconds', 'sessions', 'lastSatAt'])
-          && stoppingOwnSitting()
-          && request.resource.data.sessions == resource.data.sessions + 1
-          && request.resource.data.totalSeconds >= resource.data.totalSeconds
-          && (request.resource.data.totalSeconds - resource.data.totalSeconds) * 1000
-               <= maxMillisSinceStart(activeBefore()));
+        // Vaikas keičia tik SAVO statistiką, tik stabdydamas SAVO sėdėjimą toje sėdynėje
+        // ir ne daugiau, nei realiai išsėdėjo. Vidurio ir priekio laukai – atskirai.
+        allow update: if isAdmin(fid) || (request.auth.uid == uid && isMember(fid) && (
+          (onlyChanges(['totalSeconds', 'sessions', 'lastSatAt'])
+            && validGain('active', 'totalSeconds', 'sessions'))
+          || (onlyChanges(['frontTotalSeconds', 'frontSessions', 'frontLastSatAt'])
+            && validGain('activeFront', 'frontTotalSeconds', 'frontSessions'))
+        ));
         allow delete: if isAdmin(fid);
+
+        function validGain(key, totalField, countField) {
+          let gain = request.resource.data.get(totalField, 0) - resource.data.get(totalField, 0);
+          return stoppingOwnSitting(key)
+            && request.resource.data.get(countField, 0) == resource.data.get(countField, 0) + 1
+            && gain >= 0
+            && gain * 1000 <= maxMillisSinceStart(activeBefore(key));
+        }
       }
 
       match /sessions/{sid} {
         allow read: if isMember(fid);
-        // Vaikas įrašo tik SAVO sesiją, stabdydamas SAVO sėdėjimą, trukmė ≤ realiai praėjęs laikas.
+        // Vaikas įrašo tik SAVO sesiją, stabdydamas SAVO sėdėjimą toje sėdynėje,
+        // trukmė ≤ realiai praėjęs laikas.
         allow create: if isAdmin(fid) || (isMember(fid)
           && request.resource.data.uid == request.auth.uid
-          && stoppingOwnSitting()
+          && request.resource.data.get('seat', 'MIDDLE') in ['MIDDLE', 'FRONT']
+          && stoppingOwnSitting(seatKey(request.resource.data.get('seat', 'MIDDLE')))
           && request.resource.data.seconds >= 0
-          && request.resource.data.seconds * 1000 <= maxMillisSinceStart(activeBefore()));
+          && request.resource.data.seconds * 1000
+               <= maxMillisSinceStart(activeBefore(seatKey(request.resource.data.get('seat', 'MIDDLE')))));
         allow update, delete: if isAdmin(fid);
       }
     }

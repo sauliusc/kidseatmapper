@@ -37,8 +37,8 @@ before(async () => {
 
 after(async () => env?.cleanup());
 
-/** Šeima: admin + 2 vaikai. activeFor – kas sėdi ir prieš kiek minučių pradėjo. */
-async function seed(activeFor = null) {
+/** Šeima: admin + 2 vaikai. activeFor / frontFor – kas sėdi viduryje / priekyje ir prieš kiek minučių pradėjo. */
+async function seed(activeFor = null, frontFor = null) {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
@@ -47,6 +47,9 @@ async function seed(activeFor = null) {
       mode: "FAIR_TIME", toleranceMin: 10,
       active: activeFor
         ? { uid: activeFor.uid, startedAt: Timestamp.fromMillis(Date.now() - activeFor.minAgo * MIN), source: "MANUAL" }
+        : null,
+      activeFront: frontFor
+        ? { uid: frontFor.uid, startedAt: Timestamp.fromMillis(Date.now() - frontFor.minAgo * MIN), source: "MANUAL" }
         : null,
     });
     const member = (role) => ({ name: "x", emoji: "😎", role, totalSeconds: 0, sessions: 0, lastSatAt: null, joinedWithCode: "ABC234" });
@@ -71,6 +74,21 @@ function stopBatch(db, sitter, seconds) {
   b.update(member(db, sitter), { totalSeconds: increment(seconds), sessions: increment(1), lastSatAt: Timestamp.now() });
   return b.commit();
 }
+
+/** Tas pats, ką daro app'o stopSitting(FRONT) transakcija. */
+function stopFrontBatch(db, sitter, seconds) {
+  const b = writeBatch(db);
+  b.update(fam(db), { activeFront: null });
+  b.set(newSession(db), {
+    uid: sitter, startedAt: Timestamp.now(), endedAt: Timestamp.now(), seconds, source: "MANUAL", note: null, seat: "FRONT",
+  });
+  b.update(member(db, sitter), {
+    frontTotalSeconds: increment(seconds), frontSessions: increment(1), frontLastSatAt: Timestamp.now(),
+  });
+  return b.commit();
+}
+
+const startFront = (uid) => ({ activeFront: { uid, startedAt: serverTimestamp(), source: "MANUAL" } });
 
 describe("pradėti sėdėjimą", () => {
   beforeEach(() => seed());
@@ -174,5 +192,63 @@ describe("statistika ir sesijos be sėdėjimo", () => {
 
   test("admin gali nunulinti statistiką", async () => {
     await assertSucceeds(updateDoc(member(as(ADMIN), EMA), { totalSeconds: 0, sessions: 0, lastSatAt: deleteField() }));
+  });
+});
+
+describe("priekio karalius 👑", () => {
+  test("vaikas gali sėsti priekyje, kai priekis laisvas", async () => {
+    await seed();
+    await assertSucceeds(updateDoc(fam(as(EMA)), startFront(EMA)));
+  });
+
+  test("vienas viduryje, kitas priekyje – galima", async () => {
+    await seed({ uid: EMA, minAgo: 5 });
+    await assertSucceeds(updateDoc(fam(as(JONAS)), startFront(JONAS)));
+  });
+
+  test("negalima sėsti priekyje, jei pats sėdi viduryje", async () => {
+    await seed({ uid: EMA, minAgo: 5 });
+    await assertFails(updateDoc(fam(as(EMA)), startFront(EMA)));
+  });
+
+  test("negalima sėsti viduryje, jei pats sėdi priekyje", async () => {
+    await seed(null, { uid: EMA, minAgo: 5 });
+    await assertFails(updateDoc(fam(as(EMA)), { active: { uid: EMA, startedAt: serverTimestamp(), source: "MANUAL" } }));
+  });
+
+  test("kitas vaikas negali perimti ar sustabdyti priekio", async () => {
+    await seed(null, { uid: EMA, minAgo: 30 });
+    await assertFails(updateDoc(fam(as(JONAS)), startFront(JONAS)));
+    await assertFails(updateDoc(fam(as(JONAS)), { activeFront: null }));
+    await assertFails(stopFrontBatch(as(JONAS), EMA, 30 * 60));
+  });
+
+  test("sėdintis priekyje sustabdo ir gauna PRIEKIO laiką (vidurio nepaliečia)", async () => {
+    await seed(null, { uid: EMA, minAgo: 30 });
+    await assertSucceeds(stopFrontBatch(as(EMA), EMA, 30 * 60));
+    let m;
+    await env.withSecurityRulesDisabled(async (ctx) => { m = (await getDoc(member(ctx.firestore(), EMA))).data(); });
+    if (m.frontTotalSeconds !== 30 * 60 || m.frontSessions !== 1 || m.totalSeconds !== 0 || m.sessions !== 0) {
+      throw new Error(`netikėta statistika ${JSON.stringify(m)}`);
+    }
+  });
+
+  test("stabdant priekį negalima prisirašyti VIDURIO laiko", async () => {
+    await seed(null, { uid: EMA, minAgo: 30 });
+    const db = as(EMA);
+    const b = writeBatch(db);
+    b.update(fam(db), { activeFront: null });
+    b.update(member(db, EMA), { totalSeconds: increment(1800), sessions: increment(1), lastSatAt: Timestamp.now() });
+    await assertFails(b.commit());
+  });
+
+  test("negalima prisirašyti daugiau, nei išsėdėta priekyje", async () => {
+    await seed(null, { uid: EMA, minAgo: 30 });
+    await assertFails(stopFrontBatch(as(EMA), EMA, 3 * 60 * 60));
+  });
+
+  test("admin gali sustabdyti kito priekį", async () => {
+    await seed(null, { uid: EMA, minAgo: 30 });
+    await assertSucceeds(stopFrontBatch(as(ADMIN), EMA, 30 * 60));
   });
 });

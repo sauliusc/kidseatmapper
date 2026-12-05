@@ -10,8 +10,9 @@ Android app 3 paaugliams (ir 1 adminui 🛡️), kuris:
    - 🔁 **Paeiliui** (1 etapas) – A → B → C → A…
    - ⏱️ **Pagal suminį laiką** (2 etapas) – sėdasi tas, kurio suma mažiausia. Išsėdėjai 3 h? Chill –
      kol kiti per kelias 1,5 h keliones nepasivys iki ~3 h, tu sėdi prie lango.
-4. Paaugliškas dizainas (neoninės spalvos, emoji avatarai, slengas: *„Bro, tavo eilė į vidurį 💀“*).
-5. Kiekvienas vaikas prisijungia su savo paskyra; **admin** (tėvai) valdo režimą, seką, korekcijas.
+4. **👑 Priekio karalius** – atskiras langas priekinei sėdynei: ta pati logika (kas sėdi, kieno eilė, laikas), visiškai atskira statistika.
+5. Paaugliškas dizainas (neoninės spalvos, emoji avatarai, slengas: *„Bro, tavo eilė į vidurį 💀“*).
+6. Kiekvienas vaikas prisijungia su savo paskyra; **admin** (tėvai) valdo režimą, seką, korekcijas.
 
 ---
 

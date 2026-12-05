@@ -1,6 +1,7 @@
 package lt.vidurys.app.ui.screens
 
 import androidx.compose.foundation.background
+import lt.vidurys.app.data.Seat
 import lt.vidurys.app.data.SeatSession
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -142,7 +143,7 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
             }
         }
         item {
-            Section("Greitos korekcijos (bonusas / bauda)") {
+            Section("Greitos korekcijos – vidurys (bonusas / bauda)") {
                 state.kids.forEach { m ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${m.emoji} ${m.name}", Modifier.weight(1f))
@@ -174,7 +175,8 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${m?.emoji ?: "👻"} ${m?.name ?: "Buvęs narys"} · " +
+                        (if (s.seat == Seat.FRONT) "👑 " else "🥪 ") +
+                            "${m?.emoji ?: "👻"} ${m?.name ?: "Buvęs narys"} · " +
                             (if (s.seconds < 0) "-" else "") + formatHm(kotlin.math.abs(s.seconds)),
                         fontWeight = FontWeight.Bold,
                     )
@@ -199,8 +201,8 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
         SessionEditorDialog(
             kids = state.kids,
             original = (target as? EditTarget.Existing)?.session,
-            onSave = { uid, start, secs, note ->
-                vm.saveSession((target as? EditTarget.Existing)?.session, uid, start, secs, note)
+            onSave = { uid, start, secs, note, seat ->
+                vm.saveSession((target as? EditTarget.Existing)?.session, uid, start, secs, note, seat)
                 editing = null
             },
             onDismiss = { editing = null },
@@ -248,7 +250,7 @@ fun AdminScreen(state: UiState, vm: AppViewModel) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Tikrai?") },
-            text = { Text("Visų vaikų suminis laikas bus nunulintas. Istorija liks.") },
+            text = { Text("Visų vaikų suminis laikas – ir viduryje, ir priekyje – bus nunulintas. Istorija liks.") },
             confirmButton = { TextButton(onClick = { confirmReset = false; vm.resetTotals() }) { Text("Nunulinti", color = HotPink) } },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Ne") } },
         )

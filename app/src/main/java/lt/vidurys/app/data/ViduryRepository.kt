@@ -149,13 +149,21 @@ object ViduryRepository {
     // ------------------------------------------------------------------ Sėdėjimas
 
     /** Pradėti sėdėjimą viduryje. Jei kažkas jau sėdi – klaida. */
-    suspend fun startSitting(familyId: String, uid: String, source: Source) {
+    private fun seatWord(seat: Seat) = if (seat == Seat.FRONT) "priekyje" else "viduryje"
+
+    @Suppress("UNCHECKED_CAST")
+    private fun DocumentSnapshot.activeMap(seat: Seat) = get(seat.activeField) as? Map<String, Any?>
+
+    /** Pradėti sėdėjimą. Jei toje sėdynėje kažkas sėdi arba aš sėdžiu kitoje – klaida. */
+    suspend fun startSitting(familyId: String, uid: String, source: Source, seat: Seat = Seat.MIDDLE) {
         val famRef = db.collection("families").document(familyId)
+        val other = if (seat == Seat.FRONT) Seat.MIDDLE else Seat.FRONT
         db.runTransaction { tx ->
             val fam = tx.get(famRef)
-            if (fam.get("active") != null) error("Kažkas jau sėdi viduryje 👀")
+            if (fam.activeMap(seat) != null) error("Kažkas jau sėdi ${seatWord(seat)} 👀")
+            if (fam.activeMap(other)?.get("uid") == uid) error("Tu jau sėdi ${seatWord(other)} – pirma sustabdyk 🤨")
             tx.update(
-                famRef, "active", mapOf(
+                famRef, seat.activeField, mapOf(
                     "uid" to uid,
                     // Serverio laikas – taisyklės tikrina, kad pradžia būtų „dabar“ (anti-cheat)
                     "startedAt" to FieldValue.serverTimestamp(),
@@ -166,15 +174,14 @@ object ViduryRepository {
     }
 
     /**
-     * Baigti sėdėjimą: įrašom sesiją, pridedam laiką prie vaiko sumos, nuimam "active".
+     * Baigti sėdėjimą: įrašom sesiją, pridedam laiką prie tos sėdynės sumos, nuimam aktyvų sėdėjimą.
      * @return kiek sekundžių įskaityta (0 – jei per trumpa ir atmesta).
      */
-    suspend fun stopSitting(familyId: String): Long {
+    suspend fun stopSitting(familyId: String, seat: Seat = Seat.MIDDLE): Long {
         val famRef = db.collection("families").document(familyId)
         return db.runTransaction { tx ->
             val fam = tx.get(famRef)
-            @Suppress("UNCHECKED_CAST")
-            val active = fam.get("active") as? Map<String, Any?> ?: return@runTransaction 0L
+            val active = fam.activeMap(seat) ?: return@runTransaction 0L
             val uid = active["uid"] as String
             val started = (active["startedAt"] as Timestamp).toDate()
             val now = Timestamp.now()
@@ -182,7 +189,7 @@ object ViduryRepository {
             val memberRef = famRef.collection("members").document(uid)
             tx.get(memberRef) // transakcijoje visi read'ai turi būti prieš write'us
 
-            tx.update(famRef, "active", null)
+            tx.update(famRef, seat.activeField, null)
             if (seconds < MIN_SESSION_SECONDS) return@runTransaction 0L
 
             tx.set(
@@ -193,13 +200,14 @@ object ViduryRepository {
                     "seconds" to seconds,
                     "source" to (active["source"] ?: Source.MANUAL.name),
                     "note" to null,
+                    "seat" to seat.name,
                 )
             )
             tx.update(
                 memberRef, mapOf(
-                    "totalSeconds" to FieldValue.increment(seconds),
-                    "sessions" to FieldValue.increment(1),
-                    "lastSatAt" to now,
+                    seat.totalField to FieldValue.increment(seconds),
+                    seat.countField to FieldValue.increment(1),
+                    seat.lastField to now,
                 )
             )
             seconds
@@ -214,8 +222,8 @@ object ViduryRepository {
     }
 
     /** Atšaukti einamą sėdėjimą be įskaitymo (pvz. netyčia paspaudė). */
-    suspend fun cancelSitting(familyId: String) {
-        db.collection("families").document(familyId).update("active", null).await()
+    suspend fun cancelSitting(familyId: String, seat: Seat = Seat.MIDDLE) {
+        db.collection("families").document(familyId).update(seat.activeField, null).await()
     }
 
     // ------------------------------------------------------------------ Admin
@@ -272,7 +280,8 @@ object ViduryRepository {
 
     /**
      * Admin sukuria (original == null) arba pataiso įrašą. Narių statistika pakoreguojama
-     * toje pačioje transakcijoje: atimamas senas įrašas, pridedamas naujas (gali keistis ir vaikas).
+     * toje pačioje transakcijoje: atimamas senas įrašas, pridedamas naujas
+     * (gali keistis ir vaikas, ir sėdynė).
      */
     suspend fun saveSession(
         familyId: String,
@@ -281,6 +290,7 @@ object ViduryRepository {
         startedAtMillis: Long,
         seconds: Long,
         note: String?,
+        seat: Seat = Seat.MIDDLE,
     ) {
         require(seconds > 0) { "Trukmė turi būti teigiama" }
         val famRef = db.collection("families").document(familyId)
@@ -292,14 +302,17 @@ object ViduryRepository {
             val snaps = uids.associateWith { tx.get(famRef.collection("members").document(it)) }
             if (snaps.getValue(uid).exists().not()) error("Toks narys nebeegzistuoja 🤷")
 
-            val deltaSeconds = mutableMapOf<String, Long>()
-            val deltaCount = mutableMapOf<String, Long>()
+            // (narys, sėdynė) → pokytis
+            val deltaSeconds = mutableMapOf<Pair<String, Seat>, Long>()
+            val deltaCount = mutableMapOf<Pair<String, Seat>, Long>()
             original?.let {
-                deltaSeconds[it.uid] = (deltaSeconds[it.uid] ?: 0) - it.seconds
-                if (it.seconds > 0) deltaCount[it.uid] = (deltaCount[it.uid] ?: 0) - 1
+                val k = it.uid to it.seat
+                deltaSeconds[k] = (deltaSeconds[k] ?: 0) - it.seconds
+                if (it.seconds > 0) deltaCount[k] = (deltaCount[k] ?: 0) - 1
             }
-            deltaSeconds[uid] = (deltaSeconds[uid] ?: 0) + seconds
-            deltaCount[uid] = (deltaCount[uid] ?: 0) + 1
+            val newKey = uid to seat
+            deltaSeconds[newKey] = (deltaSeconds[newKey] ?: 0) + seconds
+            deltaCount[newKey] = (deltaCount[newKey] ?: 0) + 1
 
             tx.set(
                 ref, mapOf(
@@ -309,21 +322,25 @@ object ViduryRepository {
                     "seconds" to seconds,
                     "source" to (original?.source ?: Source.ADMIN).name,
                     "note" to note?.takeIf { it.isNotBlank() },
+                    "seat" to seat.name,
                     "editedAt" to Timestamp.now(),
                 )
             )
             uids.forEach { u ->
                 val snap = snaps.getValue(u)
                 if (!snap.exists()) return@forEach // išmestas narys – jo statistikos nebėra
-                val upd = mutableMapOf<String, Any>(
-                    "totalSeconds" to FieldValue.increment(deltaSeconds[u] ?: 0),
-                    "sessions" to FieldValue.increment(deltaCount[u] ?: 0),
-                )
-                if (u == uid) {
-                    val last = snap.getTimestamp("lastSatAt")?.toDate()?.time ?: 0
-                    if (endMillis > last) upd["lastSatAt"] = Timestamp(Date(endMillis))
+                val upd = mutableMapOf<String, Any>()
+                Seat.entries.forEach { st ->
+                    val k = u to st
+                    if (k !in deltaSeconds && k !in deltaCount) return@forEach
+                    upd[st.totalField] = FieldValue.increment(deltaSeconds[k] ?: 0)
+                    upd[st.countField] = FieldValue.increment(deltaCount[k] ?: 0)
+                    if (k == newKey) {
+                        val last = snap.getTimestamp(st.lastField)?.toDate()?.time ?: 0
+                        if (endMillis > last) upd[st.lastField] = Timestamp(Date(endMillis))
+                    }
                 }
-                tx.update(snap.reference, upd)
+                if (upd.isNotEmpty()) tx.update(snap.reference, upd)
             }
         }.await()
     }
@@ -336,8 +353,8 @@ object ViduryRepository {
             tx.delete(famRef.collection("sessions").document(session.id))
             // Išmesto nario įrašą galima ištrinti – jo statistikos nebėra
             if (member.exists()) {
-                val update = mutableMapOf<String, Any>("totalSeconds" to FieldValue.increment(-session.seconds))
-                if (session.seconds > 0) update["sessions"] = FieldValue.increment(-1)
+                val update = mutableMapOf<String, Any>(session.seat.totalField to FieldValue.increment(-session.seconds))
+                if (session.seconds > 0) update[session.seat.countField] = FieldValue.increment(-1)
                 tx.update(memberRef, update)
             }
         }.await()
@@ -350,7 +367,7 @@ object ViduryRepository {
             kidUids.forEach {
                 b.update(
                     famRef.collection("members").document(it),
-                    mapOf("totalSeconds" to 0L, "sessions" to 0, "lastSatAt" to null)
+                    Seat.entries.flatMap { st -> listOf(st.totalField to 0L, st.countField to 0, st.lastField to null) }.toMap()
                 )
             }
         }.await()
@@ -365,9 +382,10 @@ object ViduryRepository {
         db.runTransaction { tx ->
             val fam = tx.get(famRef)
             @Suppress("UNCHECKED_CAST")
-            val activeUid = (fam.get("active") as? Map<String, Any?>)?.get("uid")
             val updates = mutableMapOf<String, Any?>("order" to FieldValue.arrayRemove(uid))
-            if (activeUid == uid) updates["active"] = null
+            Seat.entries.forEach { st ->
+                if ((fam.get(st.activeField) as? Map<String, Any?>)?.get("uid") == uid) updates[st.activeField] = null
+            }
             tx.update(famRef, updates)
             tx.delete(famRef.collection("members").document(uid))
         }.await()
@@ -410,8 +428,7 @@ object ViduryRepository {
 
     private fun DocumentSnapshot.toFamily(): Family? {
         if (!exists()) return null
-        @Suppress("UNCHECKED_CAST")
-        val active = (get("active") as? Map<String, Any?>)?.let {
+        fun activeOf(seat: Seat) = activeMap(seat)?.let {
             ActiveSession(
                 uid = it["uid"] as String,
                 startedAtMillis = (it["startedAt"] as? Timestamp)?.toDate()?.time ?: System.currentTimeMillis(),
@@ -428,7 +445,8 @@ object ViduryRepository {
             mode = runCatching { QueueMode.valueOf(getString("mode")!!) }.getOrDefault(QueueMode.ROTATION),
             toleranceMin = getLong("toleranceMin")?.toInt() ?: 10,
             tripNotifications = getBoolean("tripNotifications") ?: false,
-            active = active,
+            active = activeOf(Seat.MIDDLE),
+            activeFront = activeOf(Seat.FRONT),
         )
     }
 
@@ -442,6 +460,9 @@ object ViduryRepository {
             totalSeconds = getLong("totalSeconds") ?: 0,
             sessions = getLong("sessions")?.toInt() ?: 0,
             lastSatAtMillis = getTimestamp("lastSatAt")?.toDate()?.time,
+            frontTotalSeconds = getLong("frontTotalSeconds") ?: 0,
+            frontSessions = getLong("frontSessions")?.toInt() ?: 0,
+            frontLastSatAtMillis = getTimestamp("frontLastSatAt")?.toDate()?.time,
         )
     }
 
@@ -455,6 +476,7 @@ object ViduryRepository {
             seconds = getLong("seconds") ?: 0,
             source = runCatching { Source.valueOf(getString("source")!!) }.getOrDefault(Source.MANUAL),
             note = getString("note"),
+            seat = if (getString("seat") == Seat.FRONT.name) Seat.FRONT else Seat.MIDDLE,
         )
     }
 }

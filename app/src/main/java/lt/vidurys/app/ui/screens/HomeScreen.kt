@@ -59,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import lt.vidurys.app.data.Member
 import lt.vidurys.app.data.Role
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.EmojiEvents
+import lt.vidurys.app.data.Seat
 import lt.vidurys.app.data.Source
 import lt.vidurys.app.ui.AppViewModel
 import lt.vidurys.app.ui.Slang
@@ -106,17 +109,19 @@ fun MainScaffold(state: UiState, vm: AppViewModel) {
             NavigationBar(containerColor = Card) {
                 val colors = NavigationBarItemDefaults.colors(selectedIconColor = Night, indicatorColor = Lime)
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.EventSeat, null) }, label = { Text("Vidurys") }, colors = colors)
-                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Leaderboard, null) }, label = { Text("Stats") }, colors = colors)
+                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.EmojiEvents, null) }, label = { Text("Priekis") }, colors = colors)
+                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Leaderboard, null) }, label = { Text("Stats") }, colors = colors)
                 if (state.isAdmin) {
-                    NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.AdminPanelSettings, null) }, label = { Text("Admin") }, colors = colors)
+                    NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.AdminPanelSettings, null) }, label = { Text("Admin") }, colors = colors)
                 }
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad)) {
             when (tab) {
-                0 -> SeatScreen(state, vm)
-                1 -> StatsScreen(state)
+                0 -> SeatScreen(state, vm, Seat.MIDDLE)
+                1 -> SeatScreen(state, vm, Seat.FRONT)
+                2 -> StatsScreen(state)
                 else -> AdminScreen(state, vm)
             }
         }
@@ -132,12 +137,13 @@ fun Avatar(member: Member?, index: Int, size: Int = 56) {
 }
 
 @Composable
-fun SeatScreen(state: UiState, vm: AppViewModel) {
+fun SeatScreen(state: UiState, vm: AppViewModel, seat: Seat = Seat.MIDDLE) {
+    val front = seat == Seat.FRONT
     val fam = state.family ?: return
-    val active = fam.active
+    val active = fam.active(seat)
     val me = state.me
     val sitter = state.member(active?.uid)
-    val next = state.nextUp
+    val next = state.nextUp(seat)
     val myTurn = next?.uid == me?.uid
     var confirmNotMyTurn by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
@@ -153,6 +159,7 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
                 Column(Modifier.weight(1f)) {
                     Text(fam.name.uppercase(), color = Muted, fontWeight = FontWeight.Bold)
                     Text("${Slang.greeting(me?.name ?: "bro")} ${me?.emoji ?: ""}", style = MaterialTheme.typography.headlineMedium)
+                    if (front) Text("👑 PRIEKIO KARALIUS", color = Lime, fontWeight = FontWeight.Black)
                 }
                 IconButton(onClick = { showChangePassword = true }) {
                     Icon(Icons.Default.Key, contentDescription = "Keisti slaptažodį", tint = Muted)
@@ -167,13 +174,13 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
         item {
             if (active != null) {
                 HypeCard {
-                    Text("DABAR VIDURYJE", color = Night, fontWeight = FontWeight.Black)
+                    Text(if (front) "DABAR PRIEKYJE 👑" else "DABAR VIDURYJE", color = Night, fontWeight = FontWeight.Black)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(sitter, state.kidIndex(sitter), 72)
                         Spacer(Modifier.width(16.dp))
                         Column {
                             Text(sitter?.name ?: "?", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Night)
-                            Text(Slang.sittingNow(active.startedAtMillis), color = Night)
+                            Text(if (front) Slang.frontSittingNow(active.startedAtMillis) else Slang.sittingNow(active.startedAtMillis), color = Night)
                         }
                     }
                     Text(
@@ -183,7 +190,7 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
                     )
                 }
             } else {
-                PulsingTurnCard(next, state.kidIndex(next), myTurn, me?.role == Role.KID)
+                PulsingTurnCard(next, state.kidIndex(next), myTurn, me?.role == Role.KID, seat)
             }
         }
 
@@ -191,18 +198,18 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
         item {
             when {
                 active != null && (active.uid == me?.uid || state.isAdmin) -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BigButton(Slang.stopCta, enabled = !state.busy) { vm.stop() }
-                    TextButton(onClick = { vm.cancel() }, modifier = Modifier.fillMaxWidth()) {
+                    BigButton(if (front) Slang.frontStopCta else Slang.stopCta, enabled = !state.busy) { vm.stop(seat) }
+                    TextButton(onClick = { vm.cancel(seat) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Atšaukti (netyčia paspaudžiau)", color = Muted)
                     }
                 }
                 active == null && me?.role == Role.KID ->
-                    BigButton(Slang.startCta, enabled = !state.busy) {
-                        if (myTurn) vm.start(me!!.uid) else confirmNotMyTurn = true
+                    BigButton(if (front) Slang.frontStartCta else Slang.startCta, enabled = !state.busy) {
+                        if (myTurn) vm.start(me!!.uid, seat = seat) else confirmNotMyTurn = true
                     }
                 active == null && state.isAdmin && next != null ->
                     BigButton("PASODINTI ${next.name.uppercase()} ${next.emoji}", enabled = !state.busy) {
-                        vm.start(next.uid, Source.ADMIN)
+                        vm.start(next.uid, Source.ADMIN, seat)
                     }
             }
         }
@@ -214,13 +221,13 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
                 color = Muted, fontWeight = FontWeight.Bold,
             )
         }
-        items(state.queue.filter { it.kid.id != active?.uid }) { entry ->
+        items(state.queue(seat).filter { it.kid.id != active?.uid }) { entry ->
             val m = state.member(entry.kid.id)
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("#${state.queue.filter { it.kid.id != active?.uid }.indexOf(entry) + 1}", color = Lime, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                Text("#${state.queue(seat).filter { it.kid.id != active?.uid }.indexOf(entry) + 1}", color = Lime, fontWeight = FontWeight.Black, fontSize = 20.sp)
                 Spacer(Modifier.width(12.dp))
                 Avatar(m, state.kidIndex(m), 40)
                 Spacer(Modifier.width(12.dp))
@@ -257,8 +264,8 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
         AlertDialog(
             onDismissRequest = { confirmNotMyTurn = false },
             title = { Text("Hmm 🤨") },
-            text = { Text(Slang.notYourTurnWarning) },
-            confirmButton = { TextButton(onClick = { confirmNotMyTurn = false; vm.start(me.uid) }) { Text("Taip, sėdžiu") } },
+            text = { Text(if (front) Slang.frontNotYourTurnWarning else Slang.notYourTurnWarning) },
+            confirmButton = { TextButton(onClick = { confirmNotMyTurn = false; vm.start(me.uid, seat = seat) }) { Text("Taip, sėdžiu") } },
             dismissButton = { TextButton(onClick = { confirmNotMyTurn = false }) { Text("Ne, oops") } },
         )
     }
@@ -273,15 +280,16 @@ private fun HypeCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun PulsingTurnCard(next: Member?, index: Int, myTurn: Boolean, iAmKid: Boolean) {
+private fun PulsingTurnCard(next: Member?, index: Int, myTurn: Boolean, iAmKid: Boolean, seat: Seat) {
+    val front = seat == Seat.FRONT
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
         1f, 1.06f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "s",
     )
-    val headline = remember(myTurn) {
+    val headline = remember(myTurn, seat) {
         when {
-            !iAmKid -> "Kitas į vidurį:"
-            myTurn -> Slang.random(Slang.yourTurn)
-            else -> Slang.random(Slang.notYourTurn)
+            !iAmKid -> if (front) "Kitas į priekį 👑:" else "Kitas į vidurį:"
+            myTurn -> Slang.random(if (front) Slang.frontYourTurn else Slang.yourTurn)
+            else -> Slang.random(if (front) Slang.frontNotYourTurn else Slang.notYourTurn)
         }
     }
     Column(
@@ -295,26 +303,35 @@ private fun PulsingTurnCard(next: Member?, index: Int, myTurn: Boolean, iAmKid: 
         Text(headline, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Box(Modifier.scale(if (myTurn) pulse else 1f)) { Avatar(next, index, 96) }
         Text(next?.name ?: "Dar nėra vaikų 🤷", fontSize = 32.sp, fontWeight = FontWeight.Black)
-        if (!myTurn && next != null && iAmKid) Text("Kitas į vidurį – ${next.name}", color = Muted)
+        if (!myTurn && next != null && iAmKid) Text("${if (front) "Kitas į priekį" else "Kitas į vidurį"} – ${next.name}", color = Muted)
     }
 }
 
 @Composable
 fun StatsScreen(state: UiState) {
-    val queue = state.queue
+    var seat by remember { mutableStateOf(Seat.MIDDLE) }
+    val front = seat == Seat.FRONT
+    val where = if (front) "priekyje" else "viduryje"
+    val queue = state.queue(seat)
     val max = (queue.maxOfOrNull { it.kid.totalSeconds } ?: 0L).coerceAtLeast(1)
     val leaderId = queue.maxByOrNull { it.kid.totalSeconds }?.kid?.id
     val laziestId = queue.minByOrNull { it.kid.totalSeconds }?.kid?.id
     val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val kidIds = state.kids.map { it.uid }
-    val sitRecords = remember(state.sessions) { state.sessions.map { SitRecord(it.uid, it.startedAtMillis, it.seconds) } }
+    val seatSessions = remember(state.sessions, seat) { state.sessions(seat) }
+    val sitRecords = remember(seatSessions) { seatSessions.map { SitRecord(it.uid, it.startedAtMillis, it.seconds) } }
     val perKid = remember(sitRecords, kidIds) { SeatStatistics.perKid(sitRecords, kidIds, ZonedDateTime.now()) }
     val records = remember(sitRecords, kidIds) { SeatStatistics.records(sitRecords, kidIds) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
-            Text("LEADERBOARD 🏆", style = MaterialTheme.typography.headlineMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!front, { seat = Seat.MIDDLE }, label = { Text("🥪 Vidurys") })
+                FilterChip(front, { seat = Seat.FRONT }, label = { Text("👑 Priekis") })
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(if (front) "PRIEKIO KARALIAI 👑" else "LEADERBOARD 🏆", style = MaterialTheme.typography.headlineMedium)
             Text("Šio sezono suma – pagal ją skaičiuojama eilė", color = Muted, fontSize = 13.sp)
         }
         items(queue.sortedByDescending { it.kid.totalSeconds }) { e ->
@@ -326,12 +343,12 @@ fun StatsScreen(state: UiState) {
                     Column(Modifier.weight(1f)) {
                         Text(m?.name ?: "?", fontWeight = FontWeight.Bold)
                         val title = when (e.kid.id) {
-                            leaderId -> Slang.leader(e.kid.id)
-                            laziestId -> Slang.laziest(e.kid.id)
+                            leaderId -> if (front) Slang.frontLeader(e.kid.id) else Slang.leader(e.kid.id)
+                            laziestId -> if (front) Slang.frontLaziest(e.kid.id) else Slang.laziest(e.kid.id)
                             else -> null
                         }
                         Text(
-                            listOfNotNull(title, "${e.kid.sessions} kart. viduryje").joinToString(" · "),
+                            listOfNotNull(title, "${e.kid.sessions} kart. $where").joinToString(" · "),
                             color = Muted, fontSize = 13.sp,
                         )
                     }
@@ -365,7 +382,7 @@ fun StatsScreen(state: UiState) {
                     "🔁 Daugiausia kartų",
                     records.mostTimes?.let { (id, n) -> "${state.member(id)?.name} · $n kart." } ?: "lygiosios 🤝",
                 )
-                StatLine("🚗 Viso sėdėjimų viduryje", "${records.totalTimes} kart. · ${formatHm(records.totalSeconds)}")
+                StatLine("🚗 Viso sėdėjimų $where", "${records.totalTimes} kart. · ${formatHm(records.totalSeconds)}")
             }
         }
 
@@ -386,7 +403,7 @@ fun StatsScreen(state: UiState) {
                     Text(m.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text("${st.times} kart.", fontWeight = FontWeight.Black, color = Lime, fontSize = 20.sp)
                 }
-                StatLine("Viso viduryje", formatHm(st.totalSeconds))
+                StatLine("Viso $where", formatHm(st.totalSeconds))
                 StatLine("Vidutiniškai", if (st.times == 0) "–" else formatHm(st.averageSeconds))
                 StatLine("Ilgiausias", if (st.times == 0) "–" else formatHm(st.longestSeconds))
                 StatLine("Ši savaitė", "${st.weekTimes} kart. · ${formatHm(st.weekSeconds)}")
@@ -396,7 +413,7 @@ fun StatsScreen(state: UiState) {
         }
 
         item { Text("ISTORIJA 📜", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
-        items(state.sessions) { s ->
+        items(seatSessions) { s ->
             val m = state.member(s.uid)
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(m?.emoji ?: "👻", fontSize = 20.sp)

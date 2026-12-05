@@ -8,12 +8,26 @@ import lt.vidurys.core.QueueMode
  *
  * users/{uid}                         { familyId }
  * invites/{CODE}                      { familyId }
- * families/{fid}                      { name, inviteCode, adminUids[], order[], mode, toleranceMin, tripNotifications, active{...}|null }
+ * families/{fid}                      { name, inviteCode, adminUids[], order[], mode, toleranceMin, tripNotifications, active{...}|null, activeFront{...}|null }
  * families/{fid}/members/{uid}        { name, emoji, role: "kid"|"admin", totalSeconds, sessions, lastSatAt }
- * families/{fid}/sessions/{autoId}    { uid, startedAt, endedAt, seconds, source, note }
+ * families/{fid}/sessions/{autoId}    { uid, startedAt, endedAt, seconds, source, note, seat? (nėra = MIDDLE) }
  */
 
 enum class Role { KID, ADMIN }
+
+/**
+ * Sėdynė, kurios laikas skaičiuojamas. Vidurio ir priekio statistikos visiškai atskiros.
+ * Vidurio laukų vardai – istoriniai (be priešdėlio), kad tiktų esami duomenys.
+ */
+enum class Seat(
+    val activeField: String,
+    val totalField: String,
+    val countField: String,
+    val lastField: String,
+) {
+    MIDDLE("active", "totalSeconds", "sessions", "lastSatAt"),
+    FRONT("activeFront", "frontTotalSeconds", "frontSessions", "frontLastSatAt"),
+}
 
 /** Iš kur atėjo start/stop – naudinga statistikai ir debug'ui. */
 enum class Source { MANUAL, NFC, AUTO, ADMIN, WEBHOOK }
@@ -35,7 +49,10 @@ data class Family(
     /** Važiavimo notifikacijos (aptikus važiavimą). Pagal nutylėjimą išjungtos. */
     val tripNotifications: Boolean = false,
     val active: ActiveSession?,
-)
+    val activeFront: ActiveSession? = null,
+) {
+    fun active(seat: Seat) = if (seat == Seat.FRONT) activeFront else active
+}
 
 data class Member(
     val uid: String,
@@ -45,8 +62,14 @@ data class Member(
     val totalSeconds: Long,
     val sessions: Int,
     val lastSatAtMillis: Long?,
+    val frontTotalSeconds: Long = 0,
+    val frontSessions: Int = 0,
+    val frontLastSatAtMillis: Long? = null,
 ) {
-    fun toStats() = KidStats(uid, totalSeconds, sessions, lastSatAtMillis)
+    fun toStats(seat: Seat = Seat.MIDDLE) = when (seat) {
+        Seat.MIDDLE -> KidStats(uid, totalSeconds, sessions, lastSatAtMillis)
+        Seat.FRONT -> KidStats(uid, frontTotalSeconds, frontSessions, frontLastSatAtMillis)
+    }
 }
 
 data class SeatSession(
@@ -57,4 +80,5 @@ data class SeatSession(
     val seconds: Long,
     val source: Source,
     val note: String?,
+    val seat: Seat = Seat.MIDDLE,
 )
