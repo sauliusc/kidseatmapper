@@ -148,7 +148,7 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(fam.name.uppercase(), color = Muted, fontWeight = FontWeight.Bold)
-                    Text("Yo, ${me?.name ?: "bro"} ${me?.emoji ?: ""}", style = MaterialTheme.typography.headlineMedium)
+                    Text("${Slang.greeting(me?.name ?: "bro")} ${me?.emoji ?: ""}", style = MaterialTheme.typography.headlineMedium)
                 }
                 IconButton(onClick = { showChangePassword = true }) {
                     Icon(Icons.Default.Key, contentDescription = "Keisti slaptažodį", tint = Muted)
@@ -169,7 +169,7 @@ fun SeatScreen(state: UiState, vm: AppViewModel) {
                         Spacer(Modifier.width(16.dp))
                         Column {
                             Text(sitter?.name ?: "?", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Night)
-                            Text(Slang.sittingNow[(active.startedAtMillis % 3).toInt()], color = Night)
+                            Text(Slang.sittingNow(active.startedAtMillis), color = Night)
                         }
                     }
                     Text(
@@ -318,8 +318,8 @@ fun StatsScreen(state: UiState) {
                         Text(m?.name ?: "?", fontWeight = FontWeight.Bold)
                         Text(
                             when (e.kid.id) {
-                                leaderId -> Slang.leader
-                                laziestId -> Slang.laziest
+                                leaderId -> Slang.leader()
+                                laziestId -> Slang.laziest()
                                 else -> "${e.kid.sessions} kart."
                             },
                             color = Muted, fontSize = 13.sp,
