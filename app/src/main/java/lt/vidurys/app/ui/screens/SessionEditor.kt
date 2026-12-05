@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import lt.vidurys.app.data.Member
+import lt.vidurys.app.data.Seat
 import lt.vidurys.app.data.SeatSession
 import lt.vidurys.app.ui.theme.HotPink
 import lt.vidurys.app.ui.theme.Muted
@@ -43,14 +44,14 @@ private const val MAX_SECONDS = 24 * 3600L
 
 /**
  * Admin: naujo įrašo kūrimas (original == null) arba esamo taisymas.
- * onSave(uid, pradžia millis, trukmė sekundėmis, pastaba)
+ * onSave(uid, pradžia millis, trukmė sekundėmis, pastaba, sėdynė)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionEditorDialog(
     kids: List<Member>,
     original: SeatSession?,
-    onSave: (uid: String, startedAtMillis: Long, seconds: Long, note: String?) -> Unit,
+    onSave: (uid: String, startedAtMillis: Long, seconds: Long, note: String?, seat: Seat) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -58,6 +59,7 @@ fun SessionEditorDialog(
         ?: LocalDateTime.now(zone).minusHours(1).withSecond(0).withNano(0)
 
     var uid by remember { mutableStateOf(original?.uid ?: kids.firstOrNull()?.uid) }
+    var seat by remember { mutableStateOf(original?.seat ?: Seat.MIDDLE) }
     var date by remember { mutableStateOf(initialStart.toLocalDate()) }
     var time by remember { mutableStateOf(initialStart.toLocalTime().format(TIME_FMT)) }
     var hours by remember { mutableStateOf(original?.let { (it.seconds / 3600).toString() } ?: "1") }
@@ -88,7 +90,11 @@ fun SessionEditorDialog(
         title = { Text(if (original == null) "Naujas įrašas ➕" else "Taisyti įrašą ✏️") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Kas sėdėjo viduryje?", color = Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(seat == Seat.MIDDLE, { seat = Seat.MIDDLE }, label = { Text("🥪 Vidurys") })
+                    FilterChip(seat == Seat.FRONT, { seat = Seat.FRONT }, label = { Text("👑 Priekis") })
+                }
+                Text(if (seat == Seat.FRONT) "Kas sėdėjo priekyje?" else "Kas sėdėjo viduryje?", color = Muted)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     kids.forEach { k ->
                         FilterChip(uid == k.uid, { uid = k.uid }, label = { Text("${k.emoji} ${k.name}") })
@@ -131,7 +137,7 @@ fun SessionEditorDialog(
                 submitted = true
                 val u = uid
                 if (u != null && startMillis != null && durationValid && !endInFuture) {
-                    onSave(u, startMillis, seconds, note.trim().ifBlank { null })
+                    onSave(u, startMillis, seconds, note.trim().ifBlank { null }, seat)
                 }
             }) { Text("Išsaugoti") }
         },

@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import lt.vidurys.app.data.Family
 import lt.vidurys.app.data.Member
 import lt.vidurys.app.data.Role
+import lt.vidurys.app.data.Seat
 import lt.vidurys.app.data.SeatSession
 import lt.vidurys.app.data.Source
 import lt.vidurys.app.data.ViduryRepository
@@ -48,19 +49,24 @@ data class UiState(
     fun member(uid: String?) = members.firstOrNull { it.uid == uid }
     fun kidIndex(m: Member?) = kids.indexOfFirst { it.uid == m?.uid }.coerceAtLeast(0)
 
-    /** Eilė su "gyvu" einamo sėdėjimo laiku. */
-    val queue: List<QueueEntry>
-        get() {
-            val fam = family ?: return emptyList()
-            val stats = MiddleSeatQueue.withActiveSession(
-                kids.map { it.toStats() }, fam.active?.uid, fam.active?.startedAtMillis, nowMillis
-            )
-            return MiddleSeatQueue.ranking(stats, fam.order, fam.mode, fam.toleranceMin * 60L)
-        }
+    /** Eilė su "gyvu" einamo sėdėjimo laiku (kiekvienai sėdynei atskira statistika). */
+    fun queue(seat: Seat): List<QueueEntry> {
+        val fam = family ?: return emptyList()
+        val active = fam.active(seat)
+        val stats = MiddleSeatQueue.withActiveSession(
+            kids.map { it.toStats(seat) }, active?.uid, active?.startedAtMillis, nowMillis
+        )
+        return MiddleSeatQueue.ranking(stats, fam.order, fam.mode, fam.toleranceMin * 60L)
+    }
 
     /** Kieno eilė KITĄ kartą (jei kažkas dabar sėdi – jis neskaičiuojamas kaip "kitas"). */
-    val nextUp: Member?
-        get() = queue.firstOrNull { it.kid.id != family?.active?.uid }?.let { member(it.kid.id) }
+    fun nextUp(seat: Seat): Member? =
+        queue(seat).firstOrNull { it.kid.id != family?.active(seat)?.uid }?.let { member(it.kid.id) }
+
+    val queue: List<QueueEntry> get() = queue(Seat.MIDDLE)
+    val nextUp: Member? get() = nextUp(Seat.MIDDLE)
+
+    fun sessions(seat: Seat) = sessions.filter { it.seat == seat }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -172,17 +178,23 @@ class AppViewModel : ViewModel() {
     }
 
     /** Pradėti sėdėjimą (vaikas – save, admin – bet kurį vaiką). */
-    fun start(uid: String, source: Source = Source.MANUAL) = act {
-        ViduryRepository.startSitting(requireNotNull(_state.value.familyId), uid, source)
+    fun start(uid: String, source: Source = Source.MANUAL, seat: Seat = Seat.MIDDLE) = act {
+        ViduryRepository.startSitting(requireNotNull(_state.value.familyId), uid, source, seat)
         null
     }
 
-    fun stop() = act {
-        val secs = ViduryRepository.stopSitting(requireNotNull(_state.value.familyId))
-        if (secs == 0L) Slang.tooShort else Slang.saved(secs / 60)
+    fun stop(seat: Seat = Seat.MIDDLE) = act {
+        val secs = ViduryRepository.stopSitting(requireNotNull(_state.value.familyId), seat)
+        when {
+            secs == 0L -> Slang.tooShort
+            seat == Seat.FRONT -> Slang.savedFront(secs / 60)
+            else -> Slang.saved(secs / 60)
+        }
     }
 
-    fun cancel() = act { ViduryRepository.cancelSitting(requireNotNull(_state.value.familyId)); "Atšaukta 🫥" }
+    fun cancel(seat: Seat = Seat.MIDDLE) = act {
+        ViduryRepository.cancelSitting(requireNotNull(_state.value.familyId), seat); "Atšaukta 🫥"
+    }
 
     /** NFC / deep link: jei niekas nesėdi – pradeda mane, jei sėdžiu aš – sustabdo. */
     fun toggleFromTag(source: Source) {
@@ -218,8 +230,8 @@ class AppViewModel : ViewModel() {
     fun adjust(uid: String, minutes: Int, note: String) = act {
         ViduryRepository.addManualSession(fid, uid, minutes * 60L, note); "Pakoreguota ✅"
     }
-    fun saveSession(original: SeatSession?, uid: String, startedAtMillis: Long, seconds: Long, note: String?) = act {
-        ViduryRepository.saveSession(fid, original, uid, startedAtMillis, seconds, note)
+    fun saveSession(original: SeatSession?, uid: String, startedAtMillis: Long, seconds: Long, note: String?, seat: Seat) = act {
+        ViduryRepository.saveSession(fid, original, uid, startedAtMillis, seconds, note, seat)
         if (original == null) "Įrašas pridėtas ✅" else "Įrašas pataisytas ✏️"
     }
     fun deleteSession(session: SeatSession) = act { ViduryRepository.deleteSession(fid, session); "Ištrinta 🗑️" }
