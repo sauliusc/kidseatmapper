@@ -71,6 +71,10 @@ import lt.vidurys.app.ui.theme.Lime
 import lt.vidurys.app.ui.theme.Muted
 import lt.vidurys.app.ui.theme.Night
 import lt.vidurys.core.QueueMode
+import java.time.ZonedDateTime
+import lt.vidurys.core.SitRecord
+import lt.vidurys.core.SeatStatistics
+import lt.vidurys.core.KidSitStats
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -302,11 +306,16 @@ fun StatsScreen(state: UiState) {
     val leaderId = queue.maxByOrNull { it.kid.totalSeconds }?.kid?.id
     val laziestId = queue.minByOrNull { it.kid.totalSeconds }?.kid?.id
     val fmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    val kidIds = state.kids.map { it.uid }
+    val sitRecords = remember(state.sessions) { state.sessions.map { SitRecord(it.uid, it.startedAtMillis, it.seconds) } }
+    val perKid = remember(sitRecords, kidIds) { SeatStatistics.perKid(sitRecords, kidIds, ZonedDateTime.now()) }
+    val records = remember(sitRecords, kidIds) { SeatStatistics.records(sitRecords, kidIds) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
             Text("LEADERBOARD 🏆", style = MaterialTheme.typography.headlineMedium)
+            Text("Šio sezono suma – pagal ją skaičiuojama eilė", color = Muted, fontSize = 13.sp)
         }
         items(queue.sortedByDescending { it.kid.totalSeconds }) { e ->
             val m = state.member(e.kid.id)
@@ -316,12 +325,13 @@ fun StatsScreen(state: UiState) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(m?.name ?: "?", fontWeight = FontWeight.Bold)
+                        val title = when (e.kid.id) {
+                            leaderId -> Slang.leader(e.kid.id)
+                            laziestId -> Slang.laziest(e.kid.id)
+                            else -> null
+                        }
                         Text(
-                            when (e.kid.id) {
-                                leaderId -> Slang.leader()
-                                laziestId -> Slang.laziest()
-                                else -> "${e.kid.sessions} kart."
-                            },
+                            listOfNotNull(title, "${e.kid.sessions} kart. viduryje").joinToString(" · "),
                             color = Muted, fontSize = 13.sp,
                         )
                     }
@@ -336,6 +346,55 @@ fun StatsScreen(state: UiState) {
                 )
             }
         }
+
+        // --- Rekordai
+        item {
+            Text("REKORDAI 🏅", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
+        }
+        item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val longest = records.longest
+                StatLine(
+                    "⏱️ Ilgiausias sėdėjimas",
+                    longest?.let { "${state.member(it.kidId)?.name} · ${formatHm(it.seconds)} (${fmt.format(Date(it.startedAtMillis))})" } ?: "–",
+                )
+                StatLine(
+                    "🔁 Daugiausia kartų",
+                    records.mostTimes?.let { (id, n) -> "${state.member(id)?.name} · $n kart." } ?: "lygiosios 🤝",
+                )
+                StatLine("🚗 Viso sėdėjimų viduryje", "${records.totalTimes} kart. · ${formatHm(records.totalSeconds)}")
+            }
+        }
+
+        // --- Kiekvieno statistika
+        item {
+            Text("KIEKVIENO STATISTIKA 📊", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
+            Text("Iš visos istorijos (ir ankstesnių sezonų)", color = Muted, fontSize = 13.sp)
+        }
+        items(state.kids, key = { it.uid }) { m ->
+            val st = perKid[m.uid] ?: KidSitStats(m.uid)
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(m, state.kidIndex(m), 36)
+                    Spacer(Modifier.width(10.dp))
+                    Text(m.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("${st.times} kart.", fontWeight = FontWeight.Black, color = Lime, fontSize = 20.sp)
+                }
+                StatLine("Viso viduryje", formatHm(st.totalSeconds))
+                StatLine("Vidutiniškai", if (st.times == 0) "–" else formatHm(st.averageSeconds))
+                StatLine("Ilgiausias", if (st.times == 0) "–" else formatHm(st.longestSeconds))
+                StatLine("Ši savaitė", "${st.weekTimes} kart. · ${formatHm(st.weekSeconds)}")
+                StatLine("Šis mėnuo", "${st.monthTimes} kart. · ${formatHm(st.monthSeconds)}")
+                StatLine("Paskutinį kartą", st.lastAtMillis?.let { fmt.format(Date(it)) } ?: "dar niekada 😎")
+            }
+        }
+
         item { Text("ISTORIJA 📜", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
         items(state.sessions) { s ->
             val m = state.member(s.uid)
@@ -351,5 +410,13 @@ fun StatsScreen(state: UiState) {
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun StatLine(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     }
 }
