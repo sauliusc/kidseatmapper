@@ -135,7 +135,7 @@ object ViduryRepository {
         awaitClose { reg.remove() }
     }
 
-    fun observeSessions(familyId: String, limit: Long = 50): Flow<List<SeatSession>> = callbackFlow {
+    fun observeSessions(familyId: String, limit: Long = 1000): Flow<List<SeatSession>> = callbackFlow {
         val reg = db.collection("families").document(familyId).collection("sessions")
             .orderBy("endedAt", Query.Direction.DESCENDING)
             .limit(limit)
